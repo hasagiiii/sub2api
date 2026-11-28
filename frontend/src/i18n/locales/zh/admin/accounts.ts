@@ -2058,6 +2058,8 @@ export default {
         lastActive: '最近活跃',
         noUserSessions: '暂无带会话 ID 的请求',
         todayCost: '今日计费',
+        upstreamErrors: '上游错误',
+        totalUpstreamErrors: '30天上游错误',
         usageTrend: '30天费用与请求趋势',
         noData: '该账号暂无使用数据'
       },

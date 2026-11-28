@@ -1998,6 +1998,8 @@ export default {
         lastActive: 'Last Active',
         noUserSessions: 'No requests with a session ID yet',
         todayCost: 'Today Cost',
+        upstreamErrors: 'Upstream Errors',
+        totalUpstreamErrors: '30-Day Upstream Errors',
         usageTrend: '30-Day Cost & Request Trend',
         noData: 'No usage data available for this account'
       },
