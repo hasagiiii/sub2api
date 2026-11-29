@@ -53,8 +53,10 @@ class ReleaseMatrixTest(unittest.TestCase):
 
     def test_full_and_simple_matrix_match_existing_targets(self):
         full = release.targets()
-        self.assertEqual(len(full), 5)
-        self.assertNotIn({'goos': 'windows', 'goarch': 'arm64'}, full)
+        self.assertEqual(full, [
+            {'goos': 'linux', 'goarch': 'amd64'},
+            {'goos': 'darwin', 'goarch': 'arm64'},
+        ])
         self.assertEqual(release.targets(True), [{'goos': 'linux', 'goarch': 'amd64'}])
 
     def test_leaf_keeps_packaging_and_selects_only_one_target(self):
@@ -116,7 +118,8 @@ class ReleaseMatrixTest(unittest.TestCase):
         Path('backend/resources').mkdir()
         Path('backend/resources/data').write_text('fixture')
         release.contexts(args)
-        for arch in ('amd64', 'arm64'):
+        self.assertFalse(Path('contexts/arm64').exists())
+        for arch in ('amd64',):
             binary = Path('contexts') / arch / 'sub2api'
             self.assertEqual(binary.read_bytes(), b'fixture')
             self.assertEqual(binary.stat().st_mode & 0o777, 0o755)
@@ -137,7 +140,10 @@ class ReleaseMatrixTest(unittest.TestCase):
         output = dict(line.split('=', 1) for line in Path('outputs').read_text().splitlines())
         self.assertEqual(output['dry_run'], 'true')
         self.assertEqual(output['owner_lower'], 'exampleowner')
-        self.assertEqual(len(json.loads(output['matrix'])['include']), 5)
+        self.assertEqual(json.loads(output['matrix'])['include'], [
+            {'goos': 'linux', 'goarch': 'amd64'},
+            {'goos': 'darwin', 'goarch': 'arm64'},
+        ])
 
     def test_docker_commands_do_not_publish_during_dry_run(self):
         fake_bin = Path('bin')
@@ -151,8 +157,9 @@ class ReleaseMatrixTest(unittest.TestCase):
                'DRY_RUN': 'true', 'SIMPLE_RELEASE': 'false', 'DOCKERHUB_USERNAME': 'skip'}
         subprocess.run(['bash', str(ROOT / '.github/release-tools/release-images.sh')], env=env, check=True)
         log = Path('docker.log').read_text()
-        self.assertEqual(log.count('buildx build'), 2)
-        self.assertIn('linux/arm64', log)
+        self.assertEqual(log.count('buildx build'), 1)
+        self.assertIn('linux/amd64', log)
+        self.assertNotIn('arm64', log)
         self.assertNotIn('--push', log)
         self.assertNotIn('imagetools', log)
         self.assertNotIn('skip/sub2api', log)
@@ -175,7 +182,8 @@ class ReleaseMatrixTest(unittest.TestCase):
                 subprocess.run(['bash', str(ROOT / '.github/release-tools/release-images.sh')], env=env, check=True)
                 log = log_path.read_text()
                 self.assertIn('--push', log)
-                self.assertEqual(log.count('buildx build'), 1 if simple else 2)
+                self.assertEqual(log.count('buildx build'), 1)
+                self.assertNotIn('arm64', log)
                 if simple:
                     self.assertNotIn('fixturehub', log)
                     self.assertNotIn('imagetools', log)
