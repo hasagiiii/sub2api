@@ -1124,12 +1124,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/support/tickets', label: t('nav.support'), icon: SupportIcon, featureFlag: flagSupportTicket, showDot: flagTicketUnreadDot },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
-    ...customMenuItemsForUser.value.map((item): NavItem => ({
-      path: `/custom/${item.id}`,
-      label: item.label,
-      icon: null,
-      iconSvg: item.icon_svg,
-    })),
+    ...customMenuItemsForUser.value.map(customMenuToNavItem),
   )
   if (canAccessOrganizationRoute(authStore.user)) {
     const organizationIndex = authStore.user?.identity_type === 'iam' ? 0 : (withDashboard ? 1 : 0)
