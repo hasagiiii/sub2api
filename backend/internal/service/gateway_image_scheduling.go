@@ -88,7 +88,7 @@ func (s *GatewayService) selectFalAccountInGroupCandidate(ctx context.Context, g
 			for i := range accounts {
 				account := &accounts[i]
 				if account.ID == accountID && eligible(account) {
-					return s.hydrateSelectedAccount(ctx, account)
+					return s.schedulerSnapshot.hydrateSelectedAccount(ctx, groupID, account)
 				}
 			}
 		}
@@ -113,7 +113,7 @@ func (s *GatewayService) selectFalAccountInGroupCandidate(ctx context.Context, g
 			logger.LegacyPrintf("service.gateway", "set video session account failed: session=%s account_id=%d err=%v", sessionHash, selected.ID, bindErr)
 		}
 	}
-	return s.hydrateSelectedAccount(ctx, selected)
+	return s.schedulerSnapshot.hydrateSelectedAccount(ctx, groupID, selected)
 }
 
 type videoSelectionDiagnostic struct {
@@ -548,7 +548,7 @@ func (s *GatewayService) selectImageAccountMixedCandidate(
 				account := &accounts[i]
 				if account.ID == accountID && eligible(account) {
 					s.logImageSelectionDiagnostics(ctx, groupID, requestedModel, selectionPolicy, "sticky_session", account, accounts, diagnostics)
-					return s.hydrateSelectedAccount(ctx, account)
+					return s.schedulerSnapshot.hydrateSelectedAccount(ctx, groupID, account)
 				}
 			}
 			reqLog.Debug("image.account_selection_sticky_miss",
@@ -613,7 +613,7 @@ func (s *GatewayService) selectImageAccountMixedCandidate(
 			logger.LegacyPrintf("service.gateway", "set image session account failed: session=%s account_id=%d err=%v", sessionHash, selected.ID, bindErr)
 		}
 	}
-	return s.hydrateSelectedAccount(ctx, selected)
+	return s.schedulerSnapshot.hydrateSelectedAccount(ctx, groupID, selected)
 }
 
 type imageSelectionDiagnostic struct {

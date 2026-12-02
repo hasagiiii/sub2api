@@ -143,6 +143,59 @@ func TestOpenAITurnAdmissionSimpleModeDoesNotRequireGroupMembership(t *testing.T
 	require.Equal(t, 1, repo.reads)
 }
 
+func TestOpenAITurnAdmissionSimpleModeGroupIsolation(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		groupID    int64
+		latestIDs  []int64
+		wantDenied bool
+	}{
+		{name: "matching_group", groupID: 9, latestIDs: []int64{9}},
+		{name: "removed_group", groupID: 9, wantDenied: true},
+		{name: "different_group", groupID: 9, latestIDs: []int64{10}, wantDenied: true},
+		{name: "ungrouped_pool"},
+		{name: "grouped_account_in_ungrouped_pool", latestIDs: []int64{9}, wantDenied: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			selected := ticketTestAccount(906)
+			if tc.groupID != 0 {
+				selected.GroupIDs = []int64{tc.groupID}
+			} else {
+				selected.GroupIDs = nil
+			}
+			latest := *selected
+			latest.GroupIDs = tc.latestIDs
+			repo := &turnAdmissionRepo{account: &latest}
+			s := &OpenAIGatewayService{
+				accountRepo: repo,
+				cfg: &config.Config{
+					RunMode:    config.RunModeSimple,
+					SimpleMode: config.SimpleModeConfig{GroupIsolation: true},
+				},
+			}
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			key := &APIKey{}
+			if tc.groupID != 0 {
+				key.GroupID = &tc.groupID
+			}
+			c.Set("api_key", key)
+
+			got, err := s.admitOpenAITurn(context.Background(), c, selected, "gpt-5.5")
+
+			require.Equal(t, 1, repo.reads)
+			if tc.wantDenied {
+				var denied *OpenAITurnAdmissionError
+				require.ErrorAs(t, err, &denied)
+				require.Equal(t, "group_membership_changed", denied.Reason)
+				require.Nil(t, got)
+			} else {
+				require.NoError(t, err)
+				require.Same(t, &latest, got)
+			}
+		})
+	}
+}
+
 type turnAdmissionDialerFunc func(context.Context, string, http.Header, string) (openAIWSClientConn, int, http.Header, error)
 
 func (f turnAdmissionDialerFunc) Dial(ctx context.Context, url string, headers http.Header, proxy string) (openAIWSClientConn, int, http.Header, error) {

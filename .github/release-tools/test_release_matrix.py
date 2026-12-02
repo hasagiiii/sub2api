@@ -124,8 +124,35 @@ class ReleaseMatrixTest(unittest.TestCase):
             self.assertEqual(binary.read_bytes(), b'fixture')
             self.assertEqual(binary.stat().st_mode & 0o777, 0o755)
 
+    def test_tag_push_requires_committed_version_to_match_tag(self):
+        release.VERSION_FILE.write_text('9.8.6\n')
+        args = argparse.Namespace(ref='v9.8.7', dry_run=False, simple=False, allow_version_mismatch=False)
+        with patch.object(subprocess, 'check_output', return_value='a' * 40 + '\n'):
+            with self.assertRaisesRegex(ValueError, "is '9.8.6', expected '9.8.7'"):
+                release.plan(args)
+
+    def test_matching_custom_tag_preserves_version_and_outputs_source(self):
+        release.VERSION_FILE.write_text('0.2.27-custom.1\n')
+        args = argparse.Namespace(ref='v0.2.27-custom.1', dry_run=False, simple=True, allow_version_mismatch=False)
+        with patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs'}), patch.object(subprocess, 'check_output', return_value='a' * 40 + '\n'):
+            release.plan(args)
+        output = dict(line.split('=', 1) for line in Path('outputs').read_text().splitlines())
+        self.assertEqual(output['sha'], 'a' * 40)
+        self.assertEqual(output['tag'], args.ref)
+        self.assertEqual(output['version'], '0.2.27-custom.1')
+        self.assertEqual(release.VERSION_FILE.read_text(), '0.2.27-custom.1\n')
+
+    def test_manual_release_of_older_tag_warns_and_uses_tag_version(self):
+        release.VERSION_FILE.write_text('9.8.6\n')
+        args = argparse.Namespace(ref='v9.8.7', dry_run=False, simple=False, allow_version_mismatch=True)
+        with patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs'}), patch.object(subprocess, 'check_output', return_value='a' * 40 + '\n'):
+            release.plan(args)
+        output = dict(line.split('=', 1) for line in Path('outputs').read_text().splitlines())
+        self.assertEqual(output['version'], '9.8.7')
+        self.assertEqual(release.VERSION_FILE.read_text(), '9.8.7\n')
+
     def test_plan_requires_a_tag_for_publication(self):
-        args = argparse.Namespace(ref='main', dry_run=False, simple=False)
+        args = argparse.Namespace(ref='main', dry_run=False, simple=False, allow_version_mismatch=False)
         with patch.object(subprocess, 'check_output', return_value='a' * 40 + '\n'):
             with self.assertRaisesRegex(ValueError, 'version tag'):
                 release.plan(args)
@@ -193,6 +220,37 @@ class ReleaseMatrixTest(unittest.TestCase):
                     self.assertIn('fixturehub/sub2api:9.8', log)
                     self.assertIn('ghcr.io/exampleowner/sub2api:9', log)
 
+
+
+class ReleaseWorkflowTest(unittest.TestCase):
+    def test_custom_pipeline_validates_before_building_and_keeps_runtime(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        jobs = workflow['jobs']
+        self.assertEqual(set(jobs), {'update-version', 'build-frontend', 'release'})
+        self.assertEqual(jobs['build-frontend']['needs'], 'update-version')
+        for name in ('build-frontend', 'release'):
+            checkout = next(step for step in jobs[name]['steps'] if step.get('uses', '').startswith('actions/checkout@'))
+            self.assertEqual(checkout['with']['ref'], '${{ needs.update-version.outputs.sha }}')
+        inputs = workflow[True]['workflow_dispatch']['inputs']  # YAML 1.1 parses on as True.
+        self.assertTrue(inputs['simple_release']['default'])
+        self.assertFalse(inputs['allow_version_mismatch']['default'])
+        self.assertNotIn('dry_run', inputs)
+        validation = next(step for step in jobs['update-version']['steps'] if step.get('id') == 'plan')
+        self.assertIn('release_matrix.py" plan', validation['run'])
+        self.assertIn("github.event_name == 'workflow_dispatch'", validation['env']['ALLOW_VERSION_MISMATCH'])
+        steps = jobs['release']['steps']
+        self.assertTrue(any('ARCH=amd64 bash tools/reauth-runtime/build.sh' in step.get('run', '') for step in steps))
+        self.assertTrue(any('gh release upload "$RELEASE_TAG" reauth-output/*.tar.gz' in step.get('run', '') for step in steps))
+
+    def test_all_release_shell_steps_have_valid_bash_syntax(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        for job in workflow['jobs'].values():
+            for step in job['steps']:
+                if 'run' in step:
+                    # Expressions are resolved by Actions before bash sees the script.
+                    script = release.re.sub(r'\$\{\{.*?\}\}', 'fixture', step['run'])
+                    with self.subTest(step=step.get('name', step['run'])):
+                        subprocess.run(['bash', '-n'], input=script, text=True, check=True)
 
 
 if __name__ == '__main__':

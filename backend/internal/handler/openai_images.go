@@ -305,7 +305,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 			}
 
 			// openai 平台：为预选账号获取并发槽，构造调度结果走同步转发路径。
-			sel, prepErr := h.gatewayService.PrepareImageAccountSelection(requestCtx, account)
+			sel, prepErr := h.gatewayService.PrepareImageAccountSelection(requestCtx, apiKey.GroupID, account)
 			if prepErr != nil || sel == nil || sel.Account == nil {
 				reqLog.Warn("openai.images.account_slot_prepare_failed", zap.Int64("account_id", account.ID), zap.Error(prepErr))
 				failedAccountIDs[account.ID] = struct{}{}
@@ -393,6 +393,9 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 		}
 
 		account := selection.Account
+		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.openAISecurityAuditError) {
+			return
+		}
 		sessionHash = ensureOpenAIPoolModeSessionHash(sessionHash, account)
 		reqLog.Debug("openai.images.account_selected",
 			zap.Int64("account_id", account.ID),

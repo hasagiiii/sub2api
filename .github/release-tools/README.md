@@ -1,30 +1,23 @@
-# Release matrix
+# Release tooling
 
-The release workflow builds the frontend once, then runs each configured Go target on its own Linux runner. `CGO_ENABLED=0` permits cross-compilation. The target matrix is read from `.goreleaser.yaml`, including its exclusions; simple releases select Linux amd64 only.
+The custom release workflow retains a single GoReleaser publishing job. Full releases build Linux amd64 and macOS arm64 archives; Docker images remain Linux amd64 only. Simple releases default to the amd64 GHCR image plus the managed re-login runtime, uploaded separately because the simple GoReleaser configuration skips archive uploads. The frontend is built once. Release runs are serialized to avoid concurrent updates to moving image tags.
 
-Each build uses GoReleaser OSS in snapshot mode with the selected release version and one target. Archive naming, bundled files, Go flags and release templates remain in the existing GoReleaser configurations. Every archive is accompanied by its source commit, target, version and SHA256. The publishing job verifies the complete matrix before building images or publishing. It uses GoReleaser's `extra_files` support to publish existing archives and checksums, with builds disabled. No Pro license is needed.
+## Version before tag
 
-Go caches are isolated by target and refreshed on each source commit, with fallback to the preceding target cache. Save uses the original restore key, even if a build hook changes `go.sum`. Matrix jobs upload uniquely named artifacts. The publishing job extracts only the regular Linux binary from each verified archive and restores its executable permission before constructing Docker contexts. QEMU remains limited to runtime-image instructions. DockerHub images are omitted when its credentials are absent; GHCR is always retained. Simple mode still publishes only the amd64 GHCR image and the simple release description.
+The `update-version` job uses `release_matrix.py plan` to validate the selected tag and resolve its commit. A tag push fails before building or publishing unless `backend/cmd/server/VERSION` already equals the tag version (without `v`). Commit the VERSION bump first, then tag that commit. Custom suffixes such as `0.2.27-custom.1` are supported. Source builds of that tag then embed the correct version too.
 
-All build jobs use the commit resolved by `prepare`, including a manual release's selected tag. Helper scripts come from the workflow revision and are passed as a run-local artifact, so older application tags do not need to contain the new scripts. The workflow serializes release runs to prevent simultaneous updates to moving image tags.
+For a manual re-release of a legacy tag whose committed VERSION is stale, explicitly set `allow_version_mismatch=true`. The helper warns and writes the tag version to the run-local VERSION artifact; it never changes the tagged commit or pushes a version commit to the default branch. Frontend and publishing jobs both check out the validated source SHA. The validation tooling is preserved from the workflow revision before checking out the selected application tag, so an old tag need not contain the helper.
 
-## Validate without publication
+## Matrix helper compatibility
 
-From a branch containing this workflow:
+The remaining `config`, `collect`, `verify`, `contexts` commands and `release-images.sh` are retained and tested as standalone matrix tooling. They respect this fork's reduced targets, but the custom release workflow does not use the upstream matrix build/publish pipeline. The helper's `--dry-run` mode is not a workflow input: this workflow always publishes, and does not claim to provide a publication-free rehearsal.
 
-```bash
-gh workflow run release.yml --ref <branch> \
-  -f tag=<branch> -f dry_run=true -f simple_release=false
-```
-
-A dry run builds all selected archives and both runtime images, verifies artifact provenance and produces the final checksum file. It exports images locally as OCI archives instead of pushing them. It skips registry logins, GitHub Release publication, DockerHub description updates, Telegram notifications and VERSION synchronization. Test the simple path separately with `simple_release=true`.
-
-Dry-run artifacts are available in the Actions run, including `release-dry-run-report`. Compare job start/end times, GoReleaser's build duration and cache restore results. Do not present an initial cold-cache run as a warmed-cache benchmark; publishing network time is not measured by dry runs.
-
-Helper checks:
+## Local checks (Linux)
 
 ```bash
-python -m pip install -r .github/release-tools/requirements-release.txt
-python -m unittest discover -s .github/release-tools -p 'test_release_matrix.py'
+python3 -m pip install -r .github/release-tools/requirements-release.txt
+python3 -m unittest discover -s .github/release-tools -p 'test_*.py'
 bash -n .github/release-tools/release-images.sh
 ```
+
+Tests mock Docker commands and do not publish images. Do not run the macOS-specific deployment shell tests on Linux.
