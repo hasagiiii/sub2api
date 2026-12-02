@@ -76,12 +76,8 @@ func (f optionalDecimalString) Pointer() *string {
 	return f.value
 }
 
-func NewOrganizationHandler(organization *service.OrganizationService, auth *service.AuthService, operations *service.CompanyOperationsMonitor, ops *service.OpsService, sso *service.SsoSessionService, video *service.AsyncVideoService) *OrganizationHandler {
-	return &OrganizationHandler{organization: organization, auth: auth, operations: operations, ops: ops, sso: sso, video: video}
-}
-
-func (h *OrganizationHandler) SetAdminService(admin service.AdminService) {
-	h.admin = admin
+func NewOrganizationHandler(organization *service.OrganizationService, auth *service.AuthService, operations *service.CompanyOperationsMonitor, ops *service.OpsService, sso *service.SsoSessionService, video *service.AsyncVideoService, admin service.AdminService) *OrganizationHandler {
+	return &OrganizationHandler{organization: organization, auth: auth, operations: operations, ops: ops, sso: sso, video: video, admin: admin}
 }
 
 // issueIAMSsoSession 在 IAM 子账号登录/改密后，尽力签发 OIDC Provider 的 HttpOnly SSO cookie，

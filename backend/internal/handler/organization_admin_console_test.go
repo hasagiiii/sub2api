@@ -37,7 +37,7 @@ func (s *adminConsoleRepositoryStub) GetContextForUser(_ context.Context, userID
 
 func newAdminConsoleRouter(repo *adminConsoleRepositoryStub, principal *adminaccess.Principal, seen *servermiddleware.AuthSubject) *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	h := NewOrganizationHandler(service.NewOrganizationService(repo, nil, &config.Config{}), nil, nil, nil, nil, nil)
+	h := NewOrganizationHandler(service.NewOrganizationService(repo, nil, &config.Config{}), nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.GET("/admin/organizations/:organization_id/console/context",
 		func(c *gin.Context) {

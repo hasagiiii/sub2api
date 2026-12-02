@@ -382,7 +382,7 @@
         </div>
       </div>
 
-      <div v-if="subscriptions.length === 0" class="card border-dashed p-8 text-center text-sm text-gray-500">
+      <div v-if="organizationSubscriptionRows.length === 0" class="card border-dashed p-8 text-center text-sm text-gray-500">
         {{ t('organization.subscriptions.empty') }}
       </div>
       <div v-else class="card overflow-x-auto">
@@ -1291,13 +1291,9 @@ const organizationSubscriptionRows = computed<OrganizationSubscriptionDisplay[]>
   const rows: OrganizationSubscriptionDisplay[] = []
   const shared = new Map<string, OrganizationSubscriptionDisplay>()
   for (const subscription of subscriptions.value) {
-    // 到期不会立即改写数据库状态，展示时按有效期判断；取消、暂停等状态仍优先保留。
-    const item: OrganizationSubscription = {
-      ...subscription,
-      status: subscription.status === 'active' && Date.parse(subscription.expires_at) <= subscriptionNow.value
-        ? 'expired'
-        : subscription.status,
-    }
+    // 数据库状态可能尚未更新；聚合套餐前按状态和有效期过滤过期记录。
+    if (subscription.status === 'expired' || Date.parse(subscription.expires_at) <= subscriptionNow.value) continue
+    const item = subscription
     const hasPlanLimits = [item.plan_daily_limit_usd, item.plan_weekly_limit_usd, item.plan_monthly_limit_usd]
       .some((limit) => Number(limit ?? 0) > 0)
     if (item.plan_id == null || !hasPlanLimits) {

@@ -31,7 +31,7 @@ const mountOptions = {
 }
 
 describe('enterprise subscription status', () => {
-  it('shows expired enterprise subscriptions by expiry time and updates while the page stays open', async () => {
+  it('filters expired subscriptions before grouping and shows the empty state when the remaining plans expire', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     vi.setSystemTime(new Date('2026-10-17T08:00:00Z'))
     let wrapper: ReturnType<typeof mount> | undefined
@@ -52,9 +52,11 @@ describe('enterprise subscription status', () => {
         { ...subscription, id: 1, group_name: 'Expired single group' },
         { ...subscription, id: 2, group_name: 'Shared route A', plan_id: 10, plan_name: 'Expired shared plan', plan_daily_limit_usd: '10' },
         { ...subscription, id: 3, group_name: 'Shared route B', group_id: 8, plan_id: 10, plan_name: 'Expired shared plan', plan_daily_limit_usd: '10' },
-        { ...subscription, id: 4, group_name: 'Cancelled plan', status: 'cancelled' },
+        { ...subscription, id: 4, group_name: 'Cancelled plan', status: 'cancelled', expires_at: '2026-10-17T08:00:01Z' },
         { ...subscription, id: 5, group_name: 'Expires now', expires_at: '2026-10-17T08:00:00Z' },
         { ...subscription, id: 6, group_name: 'Expires shortly', expires_at: '2026-10-17T08:00:01Z' },
+        { ...subscription, id: 7, group_name: 'Expired status', status: 'expired', expires_at: '2026-12-01T00:00:00Z' },
+        { ...subscription, id: 8, group_name: 'Current shared route', plan_id: 10, plan_name: 'Renewed shared plan', plan_daily_limit_usd: '10', expires_at: '2026-10-17T08:00:01Z' },
       ])
       wrapper = mount(OrganizationConsoleView, mountOptions)
       await flushPromises()
@@ -63,17 +65,19 @@ describe('enterprise subscription status', () => {
         expect(row).toBeDefined()
         return row!.findAll('td')[3].get('span')
       }
-      for (const name of ['Expired single group', 'Expired shared plan', 'Expires now']) {
-        expect(statusCell(name).text()).toBe('organization.subscriptions.statuses.expired')
-        expect(statusCell(name).classes()).toContain('bg-amber-100')
+      for (const name of ['Expired single group', 'Expired shared plan', 'Expires now', 'Expired status', 'Shared route A', 'Shared route B']) {
+        expect(wrapper.text()).not.toContain(name)
       }
+      expect(statusCell('Renewed shared plan').text()).toBe('organization.subscriptions.statuses.active')
+      expect(wrapper.findAll('tbody tr')).toHaveLength(3)
       expect(statusCell('Cancelled plan').text()).toBe('organization.subscriptions.statuses.cancelled')
       expect(statusCell('Expires shortly').text()).toBe('organization.subscriptions.statuses.active')
       expect(statusCell('Expires shortly').classes()).toContain('bg-green-100')
 
       await vi.advanceTimersByTimeAsync(1000)
-      expect(statusCell('Expires shortly').text()).toBe('organization.subscriptions.statuses.expired')
-      expect(statusCell('Expires shortly').classes()).toContain('bg-amber-100')
+      expect(wrapper.findAll('tbody tr')).toHaveLength(0)
+      expect(wrapper.text()).toContain('organization.subscriptions.empty')
+      expect(wrapper.find('table').exists()).toBe(false)
     } finally {
       wrapper?.unmount()
       vi.useRealTimers()

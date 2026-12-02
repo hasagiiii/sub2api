@@ -53,7 +53,7 @@ func TestOrganizationUsageTimeFilterParsesListFilters(t *testing.T) {
 func TestOrganizationUsageListPassesBillingFiltersAndPagination(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repository := &organizationUsageRepositoryStub{}
-	handler := NewOrganizationHandler(service.NewOrganizationService(repository, nil, &config.Config{}), nil, nil, nil, nil, nil)
+	handler := NewOrganizationHandler(service.NewOrganizationService(repository, nil, &config.Config{}), nil, nil, nil, nil, nil, nil)
 	recorder := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(recorder)
 	ctx.Request = httptest.NewRequest(http.MethodGet, "/organization/usage?page=3&page_size=50&group_id=7&billing_type=1&billing_mode=video", nil)
@@ -94,6 +94,7 @@ func TestOrganizationUsageVideoTaskUsesScopedUsageRecord(t *testing.T) {
 		service.NewOrganizationService(repository, nil, &config.Config{}),
 		nil, nil, nil, nil,
 		service.NewAsyncVideoService(videoRepository, nil, nil),
+		nil,
 	)
 	recorder := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(recorder)
