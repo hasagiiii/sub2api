@@ -42,6 +42,15 @@ type PlazaImagePrices struct {
 	Tier4K float64 `json:"tier_4k"`
 }
 
+// PlazaImagePriceTier preserves configured size and quality dimensions.
+type PlazaImagePriceTier struct {
+	Label      string  `json:"label"`
+	Resolution string  `json:"resolution,omitempty"`
+	Quality    string  `json:"quality,omitempty"`
+	BasePrice  float64 `json:"base_price"`
+	SitePrice  float64 `json:"site_price"`
+}
+
 // PlazaModelRow 单条模型行。
 //
 // 字段语义：
@@ -77,8 +86,9 @@ type PlazaModelRow struct {
 	SiteCacheReadPricePerMTok  *float64 `json:"site_cache_read_price_per_mtok,omitempty"`
 
 	// image-only 字段（token 行为 nil）
-	BaseImagePrices *PlazaImagePrices `json:"base_image_prices,omitempty"`
-	SiteImagePrices *PlazaImagePrices `json:"site_image_prices,omitempty"`
+	ImagePriceTiers []PlazaImagePriceTier `json:"image_price_tiers,omitempty"`
+	BaseImagePrices *PlazaImagePrices     `json:"base_image_prices,omitempty"`
+	SiteImagePrices *PlazaImagePrices     `json:"site_image_prices,omitempty"`
 
 	Multiplier      float64 `json:"multiplier"`
 	DiscountPercent float64 `json:"discount_percent"`
@@ -144,6 +154,7 @@ type PlazaAccountSource interface {
 
 // PlazaService 聚合 model/plan 公开展示数据；无状态，依赖只读 repo / 服务。
 type PlazaService struct {
+	resolver             *ModelPricingResolver
 	pricingService       *PricingService
 	billingService       *BillingService
 	groupRepo            GroupRepository
@@ -177,8 +188,10 @@ func NewPlazaService(
 	groupRepo GroupRepository,
 	accountRepo PlazaAccountSource,
 	paymentConfigService PlazaPaymentConfigSource,
+	resolver *ModelPricingResolver,
 ) *PlazaService {
 	return &PlazaService{
+		resolver:             resolver,
 		pricingService:       pricingService,
 		billingService:       billingService,
 		groupRepo:            groupRepo,
@@ -256,7 +269,7 @@ func (s *PlazaService) ListModelRows(ctx context.Context, filter PlazaModelFilte
 		tokenRows := make([]PlazaModelRow, 0, len(entries))
 		imageRows := make([]PlazaModelRow, 0)
 		for _, entry := range entries {
-			row, ok := s.buildModelRow(g, entry)
+			row, ok := s.buildModelRow(ctx, g, entry)
 			if !ok {
 				continue
 			}
@@ -388,7 +401,7 @@ func (s *PlazaService) buildGroupModelUnion(ctx context.Context, groups []Group)
 //  2. 若 mode == "image_generation" → image 行，调用 BillingService.getImageUnitPrice 解三档；
 //  3. 否则 → 复用 BillingService.GetModelPricing（自带 LiteLLM → fallback 链）；
 //  4. 仍无则 silent drop（返回 ok=false）。
-func (s *PlazaService) buildModelRow(g *Group, entry plazaModelEntry) (PlazaModelRow, bool) {
+func (s *PlazaService) buildModelRow(ctx context.Context, g *Group, entry plazaModelEntry) (PlazaModelRow, bool) {
 	row := PlazaModelRow{
 		GroupID:   g.ID,
 		GroupName: g.Name,
@@ -399,6 +412,15 @@ func (s *PlazaService) buildModelRow(g *Group, entry plazaModelEntry) (PlazaMode
 	rate := g.RateMultiplier
 	if rate <= 0 {
 		rate = 1.0
+	}
+
+	// Resolve configured image pricing before consulting the public catalog.
+	// Channel-only models and quality tiers must not fall back to generic image prices.
+	if s.resolver != nil {
+		resolved := s.resolver.Resolve(WithResolvedTargetPlatform(ctx, entry.Platform), PricingInput{Model: entry.Name, Group: g, GroupID: &g.ID})
+		if resolved != nil && resolved.Mode == BillingModeImage && resolved.channelPricing != nil {
+			return buildConfiguredPlazaImageRow(g, rate, row, resolved.channelPricing), true
+		}
 	}
 
 	// 先看 LiteLLM 提供的 mode（用来识别 image_generation）。
@@ -442,6 +464,35 @@ func (s *PlazaService) buildModelRow(g *Group, entry plazaModelEntry) (PlazaMode
 	row.Multiplier = rate
 	row.DiscountPercent = discountPercentFromMultiplier(rate)
 	return row, true
+}
+
+// buildConfiguredPlazaImageRow publishes every configured tier without flattening quality.
+func buildConfiguredPlazaImageRow(g *Group, rate float64, row PlazaModelRow, pricing *ChannelModelPricing) PlazaModelRow {
+	if g.ImageRateIndependent && g.ImageRateMultiplier > 0 {
+		rate = g.ImageRateMultiplier
+	}
+	row.Type = "image"
+	row.Multiplier = rate
+	row.DiscountPercent = discountPercentFromMultiplier(rate)
+	for _, iv := range pricing.Intervals {
+		price := iv.PerRequestPrice
+		if price == nil {
+			price = pricing.PerRequestPrice
+		}
+		if price == nil {
+			continue
+		}
+		row.ImagePriceTiers = append(row.ImagePriceTiers, PlazaImagePriceTier{
+			Label: iv.TierLabel, Resolution: iv.Resolution, Quality: iv.Quality,
+			BasePrice: *price, SitePrice: *price * rate,
+		})
+	}
+	if pricing.PerRequestPrice != nil {
+		row.ImagePriceTiers = append(row.ImagePriceTiers, PlazaImagePriceTier{
+			Label: "default", BasePrice: *pricing.PerRequestPrice, SitePrice: *pricing.PerRequestPrice * rate,
+		})
+	}
+	return row
 }
 
 // buildImageRow 解析 image_generation 模型的三档定价。

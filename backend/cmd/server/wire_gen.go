@@ -457,7 +457,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	paymentWebhookHandler := handler.NewPaymentWebhookHandler(paymentService, registry)
 	availableChannelHandler := handler.NewAvailableChannelHandler(channelService, apiKeyService, settingService)
 	plazaAccountSource := service.ProvidePlazaAccountSource(accountRepository)
-	plazaService := service.NewPlazaService(pricingService, billingService, groupRepository, plazaAccountSource, paymentConfigService)
+	plazaService := service.NewPlazaService(pricingService, billingService, groupRepository, plazaAccountSource, paymentConfigService, modelPricingResolver)
 	plazaHandler := handler.NewPlazaHandler(plazaService, paymentConfigService)
 	pelicanShowcaseHandler := handler.NewPelicanShowcaseHandler(pelicanShowcaseService)
 	modelPlazaService := service.NewModelPlazaService(channelRepository, groupRepository, pricingService, billingService, modelPricingResolver)

@@ -84,8 +84,8 @@ describe('ModelPlazaTable', () => {
     expect(text).toContain('$15.0000 / M Tokens')
   })
 
-  it('渲染 image 行的三档价格', () => {
-    const wrapper = mountTable([imageRow()])
+  it.each([undefined, []])('未提供图片层级或层级为空时保留三档价格 (%j)', (tiers) => {
+    const wrapper = mountTable([imageRow({ image_price_tiers: tiers })])
     const text = wrapper.text()
     expect(text).toContain('dall-e-3')
     expect(text).toContain('1K')
@@ -94,6 +94,52 @@ describe('ModelPlazaTable', () => {
     expect(text).toContain('$0.0400')
     expect(text).toContain('$0.0800')
     expect(text).toContain('$0.1200')
+  })
+
+  it('优先展示全部尺寸质量层级，原价保持美元且站点价使用币种换算', () => {
+    const tiers = [
+      { label: '1K', resolution: '1080x1080', prices: [0.07, 0.4, 0.8] },
+      { label: '2K', resolution: '2160x2160', prices: [0.14, 0.5, 3] },
+      { label: '4K', resolution: '3840x2160', prices: [0.21, 0.9, 4] },
+    ].flatMap(({ label, resolution, prices }) =>
+      prices.map((base_price, index) => ({
+        label,
+        resolution,
+        quality: ['low', 'medium', 'high'][index],
+        base_price,
+        site_price: base_price * 2,
+      }))
+    )
+    const wrapper = mount(ModelPlazaTable, {
+      props: {
+        rows: [imageRow({ image_price_tiers: tiers })],
+        loading: false,
+        currencyDisplay: 'CNY',
+        formatUsd: (amount: number, digits = 4) => `¥${(amount * 7).toFixed(digits)}`,
+        formatBase: formatUsd,
+      },
+    })
+    const cells = wrapper.findAll('tbody tr td')
+    const base = cells[4].text()
+    const site = cells[5].text()
+    for (const tier of tiers) {
+      const label = `${tier.label} · ${tier.quality} · ${tier.resolution}`
+      expect(base).toContain(label)
+      expect(site).toContain(label)
+      expect(base).toContain(`$${tier.base_price.toFixed(4)}`)
+      expect(site).toContain(`¥${(tier.site_price * 7).toFixed(4)}`)
+    }
+    expect(base).not.toContain('$0.0400')
+    expect(site).not.toContain('¥0.2800')
+  })
+
+  it('图片层级保留零价格且允许省略质量和分辨率', () => {
+    const wrapper = mountTable([imageRow({
+      image_price_tiers: [{ label: 'Free', base_price: 0, site_price: 0 }],
+    })])
+    const cells = wrapper.findAll('tbody tr td')
+    expect(cells[4].text()).toBe('Free $0.0000')
+    expect(cells[5].text()).toBe('Free $0.0000')
   })
 
   it('搜索框过滤模型名（不区分大小写）', async () => {

@@ -153,6 +153,16 @@
                   </div>
                 </div>
               </template>
+              <template v-else-if="row.image_price_tiers?.length">
+                <div class="space-y-2 text-xs">
+                  <div v-for="(tier, index) in row.image_price_tiers" :key="index">
+                    <div class="text-[10px] text-gray-400">
+                      {{ [tier.label, tier.quality, tier.resolution].filter(Boolean).join(' · ') }}
+                    </div>
+                    {{ formatImageBase(tier.base_price) }}
+                  </div>
+                </div>
+              </template>
               <template v-else>
                 <div class="grid grid-cols-3 gap-2 text-xs">
                   <div>
@@ -195,6 +205,16 @@
                   <div>
                     <span class="text-gray-400">{{ t('plaza.models.cache_read') }}</span>
                     {{ formatTokenPrice(row.site_cache_read_price_per_mtok) }}
+                  </div>
+                </div>
+              </template>
+              <template v-else-if="row.image_price_tiers?.length">
+                <div class="space-y-2 text-xs">
+                  <div v-for="(tier, index) in row.image_price_tiers" :key="index">
+                    <div class="text-[10px] text-gray-400">
+                      {{ [tier.label, tier.quality, tier.resolution].filter(Boolean).join(' · ') }}
+                    </div>
+                    {{ formatImagePrice(tier.site_price) }}
                   </div>
                 </div>
               </template>

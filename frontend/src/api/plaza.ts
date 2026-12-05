@@ -27,6 +27,15 @@ export interface PlazaImagePrices {
   tier_4k: number
 }
 
+/** Configured image tier prices in USD per image, before currency conversion. */
+export interface PlazaImagePriceTier {
+  label: string
+  resolution?: string
+  quality?: string
+  base_price: number
+  site_price: number
+}
+
 /**
  * One row on the model plaza.
  *
@@ -60,6 +69,7 @@ export interface PlazaModelRow {
 
   base_image_prices?: PlazaImagePrices
   site_image_prices?: PlazaImagePrices
+  image_price_tiers?: PlazaImagePriceTier[]
 
   multiplier: number
   /** 整数百分比；例如 20 表示 20% off。 */

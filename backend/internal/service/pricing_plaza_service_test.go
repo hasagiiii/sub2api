@@ -127,7 +127,43 @@ func newPlazaServiceForTest(
 	billingSvc := NewBillingService(&config.Config{}, pricingSvc)
 	accountRepo := &accountRepoStubForPlaza{accounts: append([]Account(nil), accounts...)}
 	groupRepo := &groupRepoStubForPlaza{groups: groups}
-	return NewPlazaService(pricingSvc, billingSvc, groupRepo, accountRepo, payment), accountRepo
+	return NewPlazaService(pricingSvc, billingSvc, groupRepo, accountRepo, payment, nil), accountRepo
+}
+
+func TestPlazaChannelImageQualityPrices(t *testing.T) {
+	prices := []float64{0.07, 0.4, 0.8, 0.14, 0.5, 3, 0.21, 0.9, 4}
+	models := []string{"gpt-image-2", "openai/gpt-image-2", "openai/gpt-image-2/edit"}
+	p := ChannelModelPricing{Platform: PlatformFal, Models: models, BillingMode: BillingModeImage}
+	for i, price := range prices {
+		p.Intervals = append(p.Intervals, PricingInterval{
+			TierLabel:       []string{"1K", "2K", "4K"}[i/3],
+			Resolution:      []string{"1080x1080", "2160x2160", "3840x2160"}[i/3],
+			Quality:         []string{"low", "medium", "high"}[i%3],
+			PerRequestPrice: plazaPtrFloat(price),
+		})
+	}
+	cs := &ChannelService{}
+	cs.cache.Store(populateChannelCache([]Channel{{ID: 1, Status: StatusActive, GroupIDs: []int64{7}, ModelPricing: []ChannelModelPricing{p}}}, map[int64]string{7: PlatformFal}))
+	s, _ := newPlazaServiceForTest(t, nil, nil, nil, nil)
+	s.resolver = NewModelPricingResolver(cs, s.billingService)
+	g := &Group{ID: 7, Platform: PlatformFal, RateMultiplier: 2, ImageRateIndependent: true, ImageRateMultiplier: 1.5}
+	for _, model := range models {
+		row, ok := s.buildModelRow(context.Background(), g, plazaModelEntry{Name: model, Platform: PlatformFal})
+		require.True(t, ok)
+		require.Equal(t, "image", row.Type)
+		require.Nil(t, row.BaseImagePrices)
+		require.Len(t, row.ImagePriceTiers, 9)
+		for i, tier := range row.ImagePriceTiers {
+			require.Equal(t, p.Intervals[i].Quality, tier.Quality)
+			require.Equal(t, p.Intervals[i].Resolution, tier.Resolution)
+			require.Equal(t, prices[i], tier.BasePrice)
+			require.InDelta(t, prices[i]*1.5, tier.SitePrice, 1e-10)
+		}
+	}
+	// Free and default prices remain explicit; no generic image fallback.
+	row := buildConfiguredPlazaImageRow(g, 2, PlazaModelRow{}, &ChannelModelPricing{PerRequestPrice: plazaPtrFloat(0)})
+	require.Len(t, row.ImagePriceTiers, 1)
+	require.Zero(t, row.ImagePriceTiers[0].SitePrice)
 }
 
 func plazaPtrFloat(v float64) *float64 { return &v }
