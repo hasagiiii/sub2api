@@ -22,7 +22,7 @@ func TestFilterSchedulerCredentialsKeepsSubscriptionPlanType(t *testing.T) {
 	require.NotContains(t, filtered, "refresh_token")
 }
 
-func TestFilterSchedulerCredentialsOmitsCodexTicketIdentity(t *testing.T) {
+func TestFilterSchedulerCredentialsOmitsAccountIdentity(t *testing.T) {
 	filtered := filterSchedulerCredentials(map[string]any{
 		"plan_type":          "plus",
 		"chatgpt_account_id": "acc-1",

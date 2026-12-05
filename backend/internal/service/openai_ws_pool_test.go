@@ -753,7 +753,7 @@ func TestOpenAIWSConnPool_AcquireDoesNotReuseDifferentProxy(t *testing.T) {
 
 	account := &Account{ID: 124, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
 	accountProxy := "http://account.example:8080"
-	harvestProxy := "http://127.0.0.1:3102"
+	alternateProxy := "http://127.0.0.1:3102"
 
 	lease1, err := pool.Acquire(context.Background(), openAIWSAcquireRequest{
 		Account:  account,
@@ -766,20 +766,20 @@ func TestOpenAIWSConnPool_AcquireDoesNotReuseDifferentProxy(t *testing.T) {
 	lease2, err := pool.Acquire(context.Background(), openAIWSAcquireRequest{
 		Account:  account,
 		WSURL:    "wss://example.com/v1/responses",
-		ProxyURL: harvestProxy,
+		ProxyURL: alternateProxy,
 	})
 	require.NoError(t, err)
 	lease2.Release()
-	require.Equal(t, 2, dialer.DialCount(), "harvest proxy must not reuse an account-proxy connection")
+	require.Equal(t, 2, dialer.DialCount(), "a different proxy must not reuse an account-proxy connection")
 
 	lease3, err := pool.Acquire(context.Background(), openAIWSAcquireRequest{
 		Account:  account,
 		WSURL:    "wss://example.com/v1/responses",
-		ProxyURL: harvestProxy,
+		ProxyURL: alternateProxy,
 	})
 	require.NoError(t, err)
 	lease3.Release()
-	require.Equal(t, 2, dialer.DialCount(), "same harvest proxy should reuse")
+	require.Equal(t, 2, dialer.DialCount(), "same proxy should reuse")
 }
 
 func TestOpenAIWSConnPool_AcquireReusesOnlyMatchingBetaFeatures(t *testing.T) {

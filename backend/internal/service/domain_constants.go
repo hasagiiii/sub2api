@@ -742,25 +742,6 @@ const (
 	SettingKeyOpenAICodexClientVersionSynced = "openai_codex_client_version_synced"
 	// SettingKeyOpenAICodexVersionAutoSyncEnabled 是否启用 Codex 客户端版本号自动同步（默认 true）。
 	SettingKeyOpenAICodexVersionAutoSyncEnabled = "openai_codex_version_auto_sync_enabled"
-	// SettingKeyOpenAICodexTicketEnabled controls the Codex 292 ticket harvester.
-	SettingKeyOpenAICodexTicketEnabled = "openai_codex_ticket_enabled"
-	// SettingKeyOpenAICodexTicketHarvestProxyURL controls the dedicated harvest proxy.
-	SettingKeyOpenAICodexTicketHarvestProxyURL = "openai_codex_ticket_harvest_proxy_url"
-	// SettingKeyOpenAICodexTicketEnabled Codex 292 打票总开关（后台可改、热更新）。
-	// 关闭：不打票、不注入 x-codex-turn-state，按原链路转发。
-	// 开启：后台打票并在业务请求中覆盖该头。
-	// SettingKeyOpenAICodexTicketFailClosed controls whether a missing/expired
-	// ticket makes an otherwise schedulable account ineligible. Missing defaults
-	// to false so ticket harvesting remains an optional enhancement.
-	SettingKeyOpenAICodexTicketFailClosed = "openai_codex_ticket_fail_closed"
-	// SettingKeyOpenAICodexTicketHarvestProxyURL Codex 292 打票出口（socks5h/http），后台可改、热更新。
-	SettingKeyOpenAICodexTicketStaticProxyURL = "openai_codex_ticket_static_proxy_url"
-	// OpenAICodexTicketHarvestIPPoolURL 是打票出口的哨兵值：存入 harvest_proxy_url 表示
-	// “使用 IP 管理里所有 active 代理组成的池，逐次轮换出口”，而非固定单一出口。
-	// 它不是可拨号 URL；解析时会按次替换为池内的真实代理，故不落入静态出口记忆。
-	OpenAICodexTicketHarvestIPPoolURL = "ippool://active"
-	// SettingKeyOpenAICodexTicketModels Codex 292 打票模型列表，JSON 数组格式；缺失时回退配置文件。
-	SettingKeyOpenAICodexTicketModels = "openai_codex_ticket_models"
 	// SettingKeyClaudeCodeClientVersion 网关对 Anthropic 上游声明的 Claude Code CLI 客户端版本号（管理员覆写）。
 	// 空值表示跟随自动同步值；自动同步也没有结果时回退到 claude.CLIVersion()（环境变量覆盖 + 内置基线）。
 	// 版本太旧会被 Anthropic 拒绝（claude_code_version_too_old），故该值需保持跟随官方发布。

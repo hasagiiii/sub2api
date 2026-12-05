@@ -88,7 +88,7 @@ func (s *defaultOpenAIAccountScheduler) shouldRebalancePrioritySticky(ctx contex
 		!s.service.prioritySchedulingRuntimeConfig().applies(req.GroupID, req.RequestedModel) {
 		return false
 	}
-	accounts, err := s.service.listSchedulableAccountsForRequest(ctx, req.GroupID, req.Platform, req.RequestedModel, req.RequireCompact, req.ExcludedIDs)
+	accounts, err := s.service.listSchedulableAccounts(ctx, req.GroupID, req.Platform)
 	if err != nil || len(accounts) < 2 {
 		return false
 	}

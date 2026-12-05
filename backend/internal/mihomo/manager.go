@@ -1,4 +1,4 @@
-// Package mihomo manages a private, unprivileged ticket-harvest proxy.
+// Package mihomo manages a private, unprivileged proxy.
 package mihomo
 
 import (

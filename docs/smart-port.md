@@ -1,5 +1,7 @@
 # Smart 能力移植记录
 
+> 本文为历史移植记录。Codex 打票功能现已移除；下文的票据采集说明不代表当前能力。历史数据库迁移保持原样，以兼容已部署实例的迁移校验。
+
 日期：2026-09-30。来源：相邻仓库 sub2_smart 的 production 分支，提交 9f7d96be367e795bd76e1f45c82bd5d4c563e0fa。
 
 本次以当前项目提交 ff1a4bac451bd40bef5ce21d9c610741c83be363 为基线，将 Smart 的新增能力合并到现有架构。移植分支为 codex/port-smart-capabilities；本次只创建本地提交，未推送或生产部署。

@@ -12,7 +12,7 @@ import (
 )
 
 func TestOpenAIInitialAdmissionMarker(t *testing.T) {
-	for _, reason := range []string{"account_binding_changed", "latest_state_unavailable", "account_ineligible", "model_ticket_unavailable", "group_membership_changed"} {
+	for _, reason := range []string{"account_binding_changed", "latest_state_unavailable", "account_ineligible", "group_membership_changed"} {
 		t.Run(reason, func(t *testing.T) {
 			original := denyOpenAITurn(reason)
 			marked := markOpenAIInitialAdmissionError(original)
@@ -24,7 +24,7 @@ func TestOpenAIInitialAdmissionMarker(t *testing.T) {
 }
 
 func TestOpenAIInitialAdmissionRecoveryDoesNotMarkReplaySafe(t *testing.T) {
-	selected := ticketTestAccount(100)
+	selected := admissionTestAccount(100)
 	latest := *selected
 	latest.Credentials = map[string]any{"chatgpt_account_id": "changed-account"}
 	svc := &OpenAIGatewayService{accountRepo: &turnAdmissionRepo{account: &latest}}

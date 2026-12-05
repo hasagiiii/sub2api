@@ -76,8 +76,7 @@ type openAIWSAcquireRequest struct {
 	// whose authorization is per-dial (Agent Identity) are never cached in
 	// lastAcquire or delayed prewarm state.
 	HeadersFactory  func(context.Context, http.Header) (http.Header, error)
-	BindHandshake   func(http.Header) *openAIWSTurnBinding
-	CheckBinding    func(context.Context, *openAIWSTurnBinding) error
+	CheckAdmission  func(context.Context, *openAIWSConnectionIdentity) error
 	ProxyURL        string
 	PreferredConnID string
 	// ForceNewConn: 强制本次获取新连接（避免复用导致连接内续链状态互相污染）。
@@ -290,9 +289,9 @@ type openAIWSConn struct {
 	ws openAIWSClientConn
 
 	handshakeHeaders       http.Header
-	turnBinding            *openAIWSTurnBinding
 	handshakeCompatibility openAIWSHandshakeCompatibilityKey
 	routingAffinity        string
+	connectionIdentity     *openAIWSConnectionIdentity
 
 	leaseCh   chan struct{}
 	closedCh  chan struct{}
@@ -1150,8 +1149,8 @@ func (p *openAIWSConnPool) Acquire(ctx context.Context, req openAIWSAcquireReque
 		p.metrics.acquireQueueWaitMs.Add(queueWait.total.Milliseconds())
 	}
 	if lease != nil && lease.conn != nil {
-		if req.CheckBinding != nil {
-			if checkErr := req.CheckBinding(ctx, lease.conn.turnBinding); checkErr != nil {
+		if req.CheckAdmission != nil {
+			if checkErr := req.CheckAdmission(ctx, lease.conn.connectionIdentity); checkErr != nil {
 				lease.MarkBroken()
 				lease.Release()
 				return nil, checkErr
@@ -2181,6 +2180,7 @@ func (p *openAIWSConnPool) dialConn(ctx context.Context, req openAIWSAcquireRequ
 	}
 	id := p.nextConnID(req.Account.ID)
 	pooledConn := newOpenAIWSConn(id, req.Account.ID, conn, handshakeHeaders)
+	pooledConn.connectionIdentity = newOpenAIWSConnectionIdentity(req.Account)
 	accountID := req.Account.ID
 	evict := func() { p.evictConn(accountID, id) }
 	pooledConn.onPeerClosed.Store(&evict)
@@ -2188,9 +2188,6 @@ func (p *openAIWSConnPool) dialConn(ctx context.Context, req openAIWSAcquireRequ
 	compatibilityRequest.Headers = headers
 	pooledConn.handshakeCompatibility = openAIWSAcquireCompatibility(compatibilityRequest)
 	pooledConn.routingAffinity = normalizeOpenAIWSRoutingAffinity(headers)
-	if req.BindHandshake != nil {
-		pooledConn.turnBinding = req.BindHandshake(headers)
-	}
 	return pooledConn, nil
 }
 

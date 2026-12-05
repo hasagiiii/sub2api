@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -60,7 +59,7 @@ func IsOpenAIInitialAdmissionRejection(err error) bool {
 // invalidateOpenAIWSTurnStateAfterAdmissionFailure removes only the sticky
 // state that can route the current conversation back to an account which has
 // just failed the authoritative pre-send check.  It deliberately does not
-// touch account data, tickets, quotas, or unrelated sessions.
+// touch account data, quotas, or unrelated sessions.
 //
 // A database/read failure is not evidence that the account became ineligible,
 // so callers must not invoke this helper for latest_state_unavailable.  Keeping
@@ -165,13 +164,8 @@ func (s *OpenAIGatewayService) AdmitOpenAITurn(
 
 func denyOpenAITurn(reason string) error { return &OpenAITurnAdmissionError{Reason: reason} }
 
-func denyOpenAITicket() error {
-	return &OpenAITurnAdmissionError{Reason: "model_ticket_unavailable", cause: ErrOpenAICodexTicketUnavailable}
-}
-
 // Used only to detect a binding change, never logged. Include routing/identity
-// settings but not mutable authentication credentials, usage, or
-// harvested-ticket observations.
+// settings but not mutable authentication credentials or usage.
 //
 // Authentication credentials intentionally do not participate in this
 // fingerprint. OAuth refresh and agent-task renewal replace access
@@ -363,54 +357,5 @@ func (s *OpenAIGatewayService) admitOpenAITurnWithGroup(
 			latest.isRateLimitActiveForKey(openAIImageGenerationRateLimitKey))) {
 		return nil, denyOpenAITurn("model_rate_limited")
 	}
-	if s.openAICodexTicketBlocksAccount(latest, outboundModel) {
-		return nil, denyOpenAITicket()
-	}
 	return latest, nil
-}
-
-// A connection is bound to the ticket actually sent at handshake, not the
-// response's turn-state header and not the most recently harvested standby.
-type openAIWSTurnBinding struct {
-	model       string
-	ticket      *openAICodexTicket
-	fingerprint [32]byte
-	createdAt   time.Time
-}
-
-func (s *OpenAIGatewayService) bindOpenAIWSHandshake(account *Account, model string, headers http.Header) *openAIWSTurnBinding {
-	b := &openAIWSTurnBinding{model: strings.TrimSpace(model), fingerprint: openAITurnRouteFingerprint(account), createdAt: time.Now()}
-	ticket := s.lookupOpenAICodexTicket(account, b.model)
-	if ticket != nil && ticket.State == headers.Get(openAICodexTurnStateHeader) {
-		copy := *ticket
-		copy.Standby = nil
-		b.ticket = &copy
-	}
-	return b
-}
-
-func (s *OpenAIGatewayService) checkOpenAIWSBinding(account *Account, model string, b *openAIWSTurnBinding) error {
-	if b == nil || openAITurnRouteFingerprint(account) != b.fingerprint ||
-		time.Since(b.createdAt) >= openAIWSConnMaxAge {
-		return denyOpenAITurn("connection_binding_expired")
-	}
-	if !isOpenAICodexTicketAccount(account) || !s.openAICodexTicketEnabled() ||
-		!s.openAICodexTicketConfig().FailClosed || !s.openAICodexTicketGatedModel(model) {
-		return nil
-	}
-	if b.ticket == nil {
-		return denyOpenAITurn("connection_ticket_missing")
-	}
-	if b.model != strings.TrimSpace(model) || !b.ticket.valid(time.Now(), openAICodexTicketTargetLength(account, s.openAICodexTicketConfig())) ||
-		!ticketIdentityMatches(account, b.ticket) {
-		return denyOpenAITurn("connection_ticket_expired")
-	}
-	// Require the bound ticket still to be known to the authoritative inventory.
-	// A new standby does not retire an otherwise valid primary binding.
-	current := s.lookupOpenAICodexTicket(account, model)
-	if current == nil || current.Revoked ||
-		(current.State != b.ticket.State && (current.Standby == nil || current.Standby.Revoked || current.Standby.State != b.ticket.State)) {
-		return denyOpenAITurn("connection_ticket_revoked")
-	}
-	return nil
 }

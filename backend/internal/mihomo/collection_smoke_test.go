@@ -93,29 +93,4 @@ func TestCollectionWithOfficialKernel(t *testing.T) {
 	require.Equal(t, n2, fetch(p2))
 	require.Equal(t, n1, fetch(p1))
 	require.NoError(t, c.Close())
-	proxy, release, err := PinNode(ctx, n1)
-	require.NoError(t, err)
-	defer release()
-	require.Equal(t, n1, fetch(proxy))
-	release()
-	// Exercise the directed adapter against the real selector/listener API,
-	// with local simulated exits in both reusable and use-once modes.
-	for _, useOnce := range []bool{false, true} {
-		require.NoError(t, m.run(ctx, "start", saved{Secret: m.saved.Secret, UseOnce: useOnce, Nodes: []map[string]any{node("first", first.URL), node("second", second.URL)}}))
-		sidecar, err := LoadDirectedSidecar("", Endpoint)
-		require.NoError(t, err)
-		nodes, err := sidecar.Directory(ctx)
-		require.NoError(t, err)
-		for _, selected := range nodes {
-			end, err := sidecar.Acquire(ctx, selected)
-			require.NoError(t, err)
-			require.Equal(t, selected.ID, fetch(sidecar.ProxyURL))
-			require.NoError(t, sidecar.Confirm(ctx, selected))
-			end()
-		}
-		if useOnce {
-			_, err := sidecar.Directory(ctx)
-			require.ErrorContains(t, err, "no eligible")
-		}
-	}
 }

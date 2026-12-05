@@ -32,7 +32,7 @@ func TestObserverAdminAuthCapabilitiesAndRevocation(t *testing.T) {
 	router.GET("/api/v1/admin/users", handler)
 	router.POST("/api/v1/admin/system/update", handler)
 	router.POST("/api/v1/admin/system/rollback", handler)
-	router.PUT("/api/v1/admin/accounts/codex-harvest-controls", handler)
+	router.PUT("/api/v1/admin/accounts/1", handler)
 	call := func(method, path string) int {
 		req := httptest.NewRequest(method, path, nil)
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -45,7 +45,7 @@ func TestObserverAdminAuthCapabilitiesAndRevocation(t *testing.T) {
 	for _, tc := range []struct{ method, path string }{
 		{"GET", "/api/v1/admin/settings"}, {"GET", "/api/v1/admin/users"},
 		{"POST", "/api/v1/admin/system/update"}, {"POST", "/api/v1/admin/system/rollback"},
-		{"PUT", "/api/v1/admin/accounts/codex-harvest-controls"},
+		{"PUT", "/api/v1/admin/accounts/1"},
 	} {
 		require.Equal(t, http.StatusForbidden, call(tc.method, tc.path), tc.path)
 	}

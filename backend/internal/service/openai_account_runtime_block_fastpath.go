@@ -569,8 +569,8 @@ func (s *OpenAIGatewayService) clearOpenAIAccountRuntimeBlockIfUnchanged(account
 	s.openaiAccountRuntimeBlockGeneration.Store(accountID, s.openaiAccountRuntimeBlockSequence.Add(1))
 }
 
-// requireCompact should match the /responses/compact routing decision so ticket
-// gating uses the actual outbound model instead of the client model.
+// requireCompact should match the /responses/compact routing decision so runtime
+// eligibility uses the actual outbound model instead of the client model.
 //
 // The variadic form preserves compatibility with existing test/helpers that do
 // not participate in compact routing.
@@ -583,11 +583,6 @@ func (s *OpenAIGatewayService) isOpenAIAccountRequestRuntimeBlocked(account *Acc
 	// not caught up yet: empty cooldown fields drop the local account-level block.
 	if s == nil {
 		return false
-	}
-	requireCompact := len(requireCompactOpt) > 0 && requireCompactOpt[0]
-	outboundModel := s.openAICodexTicketOutboundModel(account, requestedModel, requireCompact)
-	if s.openAICodexTicketBlocksAccount(account, outboundModel) {
-		return true
 	}
 	snapshot := s.peekOpenAIAccountRuntimeBlock(account)
 	if snapshot.blocked {

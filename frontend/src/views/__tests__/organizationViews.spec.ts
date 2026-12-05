@@ -1,8 +1,8 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import OrganizationConsoleView from '@/views/user/OrganizationConsoleView.vue'
 import CompanyUpgradeView from '@/views/user/CompanyUpgradeView.vue'
@@ -54,6 +54,9 @@ const mountOptions = {
     },
   },
 }
+
+// Dispose route watchers before the next case navigates the shared router.
+enableAutoUnmount(afterEach)
 
 describe('organization views', () => {
   beforeEach(async () => {
@@ -210,7 +213,15 @@ describe('organization views', () => {
 
     expect(wrapper.get('[data-testid="app-layout"]').exists()).toBe(true)
     expect(api.listMembers).toHaveBeenCalledOnce()
+    expect(api.getUsage).not.toHaveBeenCalled()
+    expect(api.getDashboard).not.toHaveBeenCalled()
+
+    // Each tab loads its own data on demand.
+    await wrapper.get('#organization-tab-usage').trigger('click')
+    await flushPromises()
     expect(api.getUsage).toHaveBeenCalledOnce()
+    await wrapper.get('#organization-tab-dashboard').trigger('click')
+    await flushPromises()
     expect(api.getUsageCharts).toHaveBeenCalledTimes(2)
     expect(api.getDashboard).toHaveBeenCalledOnce()
     expect(api.getDashboardUsersTrend).toHaveBeenCalledOnce()
@@ -233,8 +244,8 @@ describe('organization views', () => {
 
     const wrapper = mount(OrganizationConsoleView, mountOptions)
     await flushPromises()
-    ;(wrapper.vm as unknown as { activeTab: string }).activeTab = 'dashboard'
-    await wrapper.vm.$nextTick()
+    await wrapper.get('#organization-tab-dashboard').trigger('click')
+    await flushPromises()
 
     const card = wrapper.get('[data-testid="organization-today-cost"]')
     expect(card.text()).toContain('dashboard.todayCost')
@@ -258,8 +269,8 @@ describe('organization views', () => {
 
     const wrapper = mount(OrganizationConsoleView, mountOptions)
     await flushPromises()
-    ;(wrapper.vm as unknown as { activeTab: string }).activeTab = 'dashboard'
-    await wrapper.vm.$nextTick()
+    await wrapper.get('#organization-tab-dashboard').trigger('click')
+    await flushPromises()
 
     const rankingButton = wrapper.findAll('button').find((button) => button.text() === 'admin.dashboard.viewSpendingRanking')
     await rankingButton!.trigger('click')
@@ -385,8 +396,8 @@ describe('organization views', () => {
 
     const wrapper = mount(OrganizationConsoleView, mountOptions)
     await flushPromises()
-    ;(wrapper.vm as unknown as { activeTab: string }).activeTab = 'usage'
-    await wrapper.vm.$nextTick()
+    await wrapper.get('#organization-tab-usage').trigger('click')
+    await flushPromises()
 
     const vm = wrapper.vm as unknown as {
       usageFilters: { memberId: string; apiKeyId: string; model: string; groupId: string; billingType: string; billingMode: string }
@@ -507,8 +518,8 @@ describe('organization views', () => {
 
     const wrapper = mount(OrganizationConsoleView, mountOptions)
     await flushPromises()
-    ;(wrapper.vm as unknown as { activeTab: string }).activeTab = 'usage'
-    await wrapper.vm.$nextTick()
+    await wrapper.get('#organization-tab-usage').trigger('click')
+    await flushPromises()
 
     const tokenCard = wrapper.get('[data-testid="usage-token-summary"]')
     expect(tokenCard.text()).toContain('usage.totalTokens')

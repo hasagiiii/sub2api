@@ -131,6 +131,27 @@ func TestPelicanIncompleteStreamIsNotSuccess(t *testing.T) {
 	require.Empty(t, message)
 }
 
+func TestRunPelicanBackgroundRejectsUnsupportedConfigBeforeAccountAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg  *PelicanTestConfig
+	}{
+		{name: "missing config"},
+		{name: "retired kind", cfg: &PelicanTestConfig{QuestionKind: "state_probe", Prompt: "legacy probe"}},
+		{name: "unknown kind", cfg: &PelicanTestConfig{QuestionKind: "unknown", Prompt: "draw a pelican"}},
+		{name: "legacy normalization cannot bypass validation", cfg: &PelicanTestConfig{QuestionKind: "unknown", Prompt: CandyPrompt}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// No account repository or HTTP client exists: even account access
+			// would panic, so successful rejection proves no request is sent.
+			svc := &AccountTestService{}
+			result, err := svc.RunPelicanBackground(context.Background(), 42, "gpt-6-astra", tc.cfg)
+			require.Error(t, err)
+			require.Nil(t, result)
+		})
+	}
+}
+
 func TestIntelligenceQuestionContractAndLegacyPlans(t *testing.T) {
 	for _, kind := range []string{"", "pelican", "candy"} {
 		cfg := &PelicanTestConfig{QuestionKind: kind, Prompt: "original question"}

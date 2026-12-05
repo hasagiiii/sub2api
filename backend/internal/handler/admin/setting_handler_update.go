@@ -23,10 +23,6 @@ import (
 
 // UpdateSettingsRequest 更新设置请求
 type UpdateSettingsRequest struct {
-	OpenAICodexTicketHarvestScope   *service.CodexTicketHarvestScope `json:"openai_codex_ticket_harvest_scope"`
-	OpenAICodexTicketStrictResponse *bool                            `json:"openai_codex_ticket_strict_response"`
-	OpenAICodexTicketFailClosed     *bool                            `json:"openai_codex_ticket_fail_closed"`
-	OpenAICodexTicketStrategy       *string                          `json:"openai_codex_ticket_strategy"`
 	// 注册设置
 	RegistrationEnabled                 bool                         `json:"registration_enabled"`
 	EmailVerifyEnabled                  bool                         `json:"email_verify_enabled"`
@@ -276,12 +272,8 @@ type UpdateSettingsRequest struct {
 	OpenAICodexClientVersion               *string `json:"openai_codex_client_version"`
 	OpenAICodexVersionAutoSyncEnabled      *bool   `json:"openai_codex_version_auto_sync_enabled"`
 
-	OpenAICodexTicketEnabled             *bool     `json:"openai_codex_ticket_enabled"`
-	OpenAICodexTicketHarvestProxyURL     string    `json:"openai_codex_ticket_harvest_proxy_url"`
-	OpenAICodexTicketUseSavedStaticProxy bool      `json:"openai_codex_ticket_use_saved_static_proxy"`
-	OpenAICodexTicketModels              *[]string `json:"openai_codex_ticket_models"`
-	ClaudeCodeClientVersion              *string   `json:"claude_code_client_version"`
-	ClaudeCodeVersionAutoSyncEnabled     *bool     `json:"claude_code_version_auto_sync_enabled"`
+	ClaudeCodeClientVersion          *string `json:"claude_code_client_version"`
+	ClaudeCodeVersionAutoSyncEnabled *bool   `json:"claude_code_version_auto_sync_enabled"`
 
 	// codex_cli_only 加固（global-only）
 	MinCodexVersion                      string `json:"min_codex_version"`
@@ -582,10 +574,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		response.BadRequest(c, "Invalid request: "+err.Error())
 		return
 	}
-	if req.OpenAICodexTicketHarvestScope != nil && req.OpenAICodexTicketHarvestScope.Mode == "" {
-		response.BadRequest(c, "harvest scope mode is required")
-		return
-	}
 	if req.RequestCaptureQuotaMiB != nil && (*req.RequestCaptureQuotaMiB < 1 || *req.RequestCaptureQuotaMiB > (1<<63-1)/(1<<20)) {
 		response.BadRequest(c, "Capture quota must be positive MiB within int64 range")
 		return
@@ -601,13 +589,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
-	}
-	proxyURL := strings.TrimSpace(req.OpenAICodexTicketHarvestProxyURL)
-	if proxyURL != "" && !service.IsMaskedProxyURL(proxyURL) {
-		if err := service.ValidateOpenAICodexTicketHarvestProxyURL(proxyURL); err != nil {
-			response.BadRequest(c, err.Error())
-			return
-		}
 	}
 	previousAuthSourceDefaults, err := h.settingService.GetAuthSourceDefaultSettings(c.Request.Context())
 	if err != nil {
@@ -2081,58 +2062,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			return previousSettings.OpenAICodexVersionAutoSyncEnabled
 		}(),
 
-		OpenAICodexTicketEnabled: func() bool {
-			if req.OpenAICodexTicketEnabled != nil {
-				return *req.OpenAICodexTicketEnabled
-			}
-			return previousSettings.OpenAICodexTicketEnabled
-		}(),
-		OpenAICodexTicketHarvestProxyURL: func() string {
-			next := strings.TrimSpace(req.OpenAICodexTicketHarvestProxyURL)
-			if req.OpenAICodexTicketUseSavedStaticProxy && service.IsMaskedProxyURL(next) && previousSettings.OpenAICodexTicketStaticProxyURL != "" {
-				return previousSettings.OpenAICodexTicketStaticProxyURL
-			}
-			if service.IsMaskedProxyURL(next) {
-				return previousSettings.OpenAICodexTicketHarvestProxyURL
-			}
-			return next
-		}(),
-		OpenAICodexTicketStaticProxyURL: func() string {
-			if old := previousSettings.OpenAICodexTicketHarvestProxyURL; old != "" && old != "http://127.0.0.1:3101" && old != service.OpenAICodexTicketHarvestIPPoolURL {
-				return old
-			}
-			return previousSettings.OpenAICodexTicketStaticProxyURL
-		}(),
-		OpenAICodexTicketStrictResponse: func() bool {
-			if req.OpenAICodexTicketStrictResponse != nil {
-				return *req.OpenAICodexTicketStrictResponse
-			}
-			return previousSettings.OpenAICodexTicketStrictResponse
-		}(),
-		OpenAICodexTicketFailClosed: func() bool {
-			if req.OpenAICodexTicketFailClosed != nil {
-				return *req.OpenAICodexTicketFailClosed
-			}
-			return previousSettings.OpenAICodexTicketFailClosed
-		}(),
-		OpenAICodexTicketHarvestScope: func() service.CodexTicketHarvestScope {
-			if req.OpenAICodexTicketHarvestScope != nil {
-				return *req.OpenAICodexTicketHarvestScope
-			}
-			return previousSettings.OpenAICodexTicketHarvestScope
-		}(),
-		OpenAICodexTicketStrategy: func() string {
-			if req.OpenAICodexTicketStrategy != nil {
-				return *req.OpenAICodexTicketStrategy
-			}
-			return previousSettings.OpenAICodexTicketStrategy
-		}(),
-		OpenAICodexTicketModels: func() []string {
-			if req.OpenAICodexTicketModels != nil {
-				return service.NormalizeOpenAICodexTicketModels(*req.OpenAICodexTicketModels)
-			}
-			return previousSettings.OpenAICodexTicketModels
-		}(),
 		ClaudeCodeClientVersion: func() string {
 			if req.ClaudeCodeClientVersion != nil {
 				return *req.ClaudeCodeClientVersion
@@ -2954,15 +2883,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		OpenAICodexClientVersion:                               updatedSettings.OpenAICodexClientVersion,
 		OpenAICodexClientVersionSynced:                         updatedSettings.OpenAICodexClientVersionSynced,
 		OpenAICodexVersionAutoSyncEnabled:                      updatedSettings.OpenAICodexVersionAutoSyncEnabled,
-		OpenAICodexTicketEnabled:                               updatedSettings.OpenAICodexTicketEnabled,
-		OpenAICodexTicketHarvestProxyURL:                       service.MaskProxyURL(updatedSettings.OpenAICodexTicketHarvestProxyURL),
-		OpenAICodexTicketHarvestProxyConfigured:                strings.TrimSpace(updatedSettings.OpenAICodexTicketHarvestProxyURL) != "",
-		OpenAICodexTicketStaticProxyURL:                        service.MaskProxyURL(updatedSettings.OpenAICodexTicketStaticProxyURL),
-		OpenAICodexTicketHarvestScope:                          updatedSettings.OpenAICodexTicketHarvestScope,
-		OpenAICodexTicketStrategy:                              updatedSettings.OpenAICodexTicketStrategy,
-		OpenAICodexTicketStrictResponse:                        updatedSettings.OpenAICodexTicketStrictResponse,
-		OpenAICodexTicketFailClosed:                            updatedSettings.OpenAICodexTicketFailClosed,
-		OpenAICodexTicketModels:                                updatedSettings.OpenAICodexTicketModels,
 		ClaudeCodeClientVersion:                                updatedSettings.ClaudeCodeClientVersion,
 		ClaudeCodeClientVersionSynced:                          updatedSettings.ClaudeCodeClientVersionSynced,
 		ClaudeCodeVersionAutoSyncEnabled:                       updatedSettings.ClaudeCodeVersionAutoSyncEnabled,

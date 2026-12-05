@@ -10,7 +10,6 @@ import promptAudit from './promptAudit'
 import costCenter from './costCenter'
 import plugins from './plugins'
 import iqTest from './iqTest'
-import harvestFlow from './harvestFlow'
 
 export default {
   ...requestCapture,
@@ -25,5 +24,4 @@ export default {
   ...costCenter,
   ...plugins,
   ...iqTest,
-  ...harvestFlow,
 }

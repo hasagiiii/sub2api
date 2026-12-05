@@ -1,5 +1,4 @@
 import type { PelicanTestConfig, QualityPolicy, ScheduledTestPlan, UpdateScheduledTestPlanRequest } from '@/types'
-import { STATE_PROBE_QUESTION } from './intelligenceTest'
 
 export const qualityRuleFields = ['model', 'schedule', 'test', 'action', 'restore', 'enabled'] as const
 export type QualityRuleField = typeof qualityRuleFields[number]
@@ -36,17 +35,13 @@ export function buildQualityRulePatch(
   if (fields.includes('test')) {
     config.question_kind = source.question_kind
     config.reasoning_effort = source.reasoning_effort
-    const probe = source.question_kind === STATE_PROBE_QUESTION
-    config.prompt = probe ? '' : source.prompt
-    config.parallel_count = probe ? 1 : source.parallel_count
-    config.quality.expected_answer = probe ? '' : source.quality.expected_answer
-    if (probe) delete config.quality.judge
-    else {
-      const judge = source.quality.judge
-      if (!judge?.group_id || !judge.model_id.trim() || !judge.prompt.trim()) throw new Error('qualityOps.configureJudge')
-      if (!config.prompt.trim() || !config.quality.expected_answer.trim()) throw new Error('qualityOps.questionRequired')
-      config.quality.judge = { ...judge }
-    }
+    config.prompt = source.prompt
+    config.parallel_count = source.parallel_count
+    config.quality.expected_answer = source.quality.expected_answer
+    const judge = source.quality.judge
+    if (!judge?.group_id || !judge.model_id.trim() || !judge.prompt.trim()) throw new Error('qualityOps.configureJudge')
+    if (!config.prompt.trim() || !config.quality.expected_answer.trim()) throw new Error('qualityOps.questionRequired')
+    config.quality.judge = { ...judge }
   }
   if (fields.includes('action')) {
     config.quality.action = source.quality.action

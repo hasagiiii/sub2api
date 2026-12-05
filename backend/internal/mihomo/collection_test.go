@@ -54,17 +54,10 @@ func TestCollectionIsolatesLanesAndPersistsReservations(t *testing.T) {
 	require.Equal(t, "used", snapshot.Disabled["two"])
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	_, err = Lease(ctx, Endpoint)
+	_, err = BeginCollection(ctx, Endpoint)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.NoError(t, c.Close())
 	require.NoError(t, c.Close())
-	proxy, release, err := PinNode(context.Background(), "one")
-	require.NoError(t, err)
-	require.Equal(t, collectionProxy(0), proxy)
-	release()
-	release()
-	_, _, err = PinNode(context.Background(), "disabled")
-	require.Error(t, err)
 }
 
 func TestCollectionConfigRejectsUnselectedLanesAndHonorsCountryFilter(t *testing.T) {

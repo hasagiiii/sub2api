@@ -28,6 +28,35 @@ func newTurnStateTestContext(t *testing.T, apiKeyID int64, sessionID string) (*g
 	return c, rec
 }
 
+// Historical account extras are inert: only the client's native state may
+// populate the outbound header, and ordinary account authentication is unchanged.
+func TestBuildUpstreamRequestNativeTurnStateIgnoresLegacyExtras(t *testing.T) {
+	for _, clientState := range []string{"", "native-client-state"} {
+		t.Run("client_state_"+clientState, func(t *testing.T) {
+			svc := &OpenAIGatewayService{cfg: &config.Config{}}
+			account := &Account{
+				ID: 42, Platform: PlatformOpenAI, Type: AccountTypeOAuth,
+				Credentials: map[string]any{"chatgpt_account_id": "ordinary-account"},
+				Extra: map[string]any{
+					"codex_turn_ticket:gpt-5.5": map[string]any{
+						"state": "legacy-extra-state", "turn_state": "legacy-extra-state",
+					},
+				},
+			}
+			c, _ := newTurnStateTestContext(t, 7, "native-session")
+			if clientState != "" {
+				c.Request.Header.Set("x-codex-turn-state", clientState)
+			}
+			req, err := svc.buildUpstreamRequest(context.Background(), c, account,
+				[]byte(`{"model":"gpt-5.5","input":"hello"}`), "ordinary-token", false, "", true)
+			require.NoError(t, err)
+			require.Equal(t, clientState, req.Header.Get("x-codex-turn-state"))
+			require.Equal(t, "Bearer ordinary-token", req.Header.Get("Authorization"))
+			require.Equal(t, "ordinary-account", req.Header.Get("chatgpt-account-id"))
+		})
+	}
+}
+
 func TestOpenAICodexTurnStateSeed(t *testing.T) {
 	c, _ := newTurnStateTestContext(t, 7, "sess-1")
 	require.Equal(t, "7\x00sess-1", openAICodexTurnStateSeed(c))

@@ -57,8 +57,8 @@ func TestQualityRuleTemplateFollowsGroupAccounts(t *testing.T) {
 		ModelID:        "gpt-test",
 		CronExpression: "*/30 * * * *",
 		Enabled:        true,
-		PelicanConfig: &service.PelicanTestConfig{QuestionKind: service.OpenAICodexStateProbeQuestionKind, ReasoningEffort: "medium", ParallelCount: 1,
-			Quality: &service.QualityPolicy{Action: "disable_scheduling", AutoRestore: true}},
+		PelicanConfig: &service.PelicanTestConfig{QuestionKind: "candy", Prompt: "What is 1+1?", ReasoningEffort: "medium", ParallelCount: 1,
+			Quality: &service.QualityPolicy{ExpectedAnswer: "2", Action: "disable_scheduling", AutoRestore: true}},
 	})
 	require.NoError(t, err)
 	require.Equal(t, 1, created)

@@ -60,6 +60,11 @@ describe.each([false, true])('user custom menus (admin=%s)', (isAdmin) => {
       },
     })
     try {
+      if (isAdmin) {
+        expect(wrapper.find('a[href="/admin/harvest-flow"]').exists()).toBe(false)
+        expect(wrapper.find('a[href="/admin/proxies"]').exists()).toBe(true)
+        expect(wrapper.find('a[href="/admin/settings"]').exists()).toBe(true)
+      }
       const link = wrapper.findAll('a').find((node) => node.text() === 'Custom docs')!
       expect(link).toBeDefined()
       expect(link.attributes('href')).toBe(href)

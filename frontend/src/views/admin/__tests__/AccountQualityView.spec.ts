@@ -31,15 +31,15 @@ describe('quality operations', () => {
     vi.mocked(deleteQualityTemplate).mockReset().mockResolvedValue({ deleted: 0 }) })
   const groupRule = (): QualityRuleTemplate => ({
     id: 7, account_filter: { group: '21', statuses: ['active'] }, model_id: 'group-model', cron_expression: '*/30 * * * *', enabled: true, max_results: 100,
-    pelican_config: { question_kind: 'state_probe', prompt: '', reasoning_effort: 'high', parallel_count: 1,
-      quality: { expected_answer: '', action: 'disable_scheduling', remove_group_ids: [], auto_restore: true } },
+    pelican_config: { question_kind: 'candy', prompt: 'What is 3 * 7?', reasoning_effort: 'high', parallel_count: 1,
+      quality: { expected_answer: '21', judge: { group_id: 21, model_id: 'judge-model', prompt: 'Grade the answer' }, action: 'disable_scheduling', remove_group_ids: [], auto_restore: true } },
     plan_ids: [1], last_synced_at: null, created_at: '', updated_at: '',
   })
   const rules = (): ScheduledTestPlan[] => [1, 2, 3].map(id => ({
     id, account_id: id, account_name: `Account ${id}`, model_id: `model-${id}`, cron_expression: '*/30 * * * *', enabled: true,
     max_results: 100, auto_recover: false, last_run_at: null, next_run_at: null, created_at: '', updated_at: '',
-    pelican_config: { question_kind: 'state_probe', prompt: '', reasoning_effort: 'high', parallel_count: 1,
-      quality: { expected_answer: '', action: 'remove_groups', remove_group_ids: [id], auto_restore: false } },
+    pelican_config: { question_kind: 'candy', prompt: 'What is 3 * 7?', reasoning_effort: 'high', parallel_count: 1,
+      quality: { expected_answer: '21', judge: { group_id: 21, model_id: 'judge-model', prompt: 'Grade the answer' }, action: 'remove_groups', remove_group_ids: [id], auto_restore: false } },
   }))
 
   it('confirms and deletes checked rules including hidden search selections', async () => {
@@ -202,7 +202,7 @@ describe('quality operations', () => {
     wrapper.unmount()
   })
 
-  it('removes unsupported selections when switching to probes and excludes them from select all', async () => {
+  it('allows ordinary quality questions for every supported account type', async () => {
     const accounts = [
       { id: 1, name: 'OAuth', platform: 'openai', type: 'oauth' },
       { id: 2, name: 'Key', platform: 'openai', type: 'apikey' },
@@ -214,14 +214,14 @@ describe('quality operations', () => {
     vm.newPlan(); vm.accountScope = 'manual'; await flushPromises()
     await wrapper.get('[data-testid="quality-select-page"]').trigger('click')
     expect(vm.selectedAccounts).toEqual([1, 2, 3, 4])
-    await wrapper.get('[data-testid="quality-question-kind"]').setValue('state_probe')
-    expect(vm.selectedAccounts).toEqual([1, 4])
-    expect(wrapper.get('#quality-rule-form input[type="checkbox"][value="2"]').attributes('disabled')).toBeDefined()
+    vm.form.pelican_config.quality.judge = { group_id: 21, model_id: 'judge-model', prompt: 'Grade the answer' }
+    expect(vm.selectedAccounts).toEqual([1, 2, 3, 4])
+    expect(wrapper.get('#quality-rule-form input[type="checkbox"][value="2"]').attributes('disabled')).toBeUndefined()
     await wrapper.get('[data-testid="quality-select-all"]').trigger('click'); await flushPromises()
-    expect(vm.selectedAccounts).toEqual([1, 4])
+    expect(vm.selectedAccounts).toEqual([1, 2, 3, 4])
     vm.form.pelican_config.quality.action = 'disable_scheduling'
     await vm.save()
-    expect(vi.mocked(scheduledTests.create).mock.calls.map(([request]) => request.account_id)).toEqual([1, 4])
+    expect(vi.mocked(scheduledTests.create).mock.calls.map(([request]) => request.account_id)).toEqual([1, 2, 3, 4])
     wrapper.unmount()
   })
 
@@ -460,56 +460,15 @@ describe('quality operations', () => {
     expect(wrapper.find('[role="alert"]').text()).toContain('qualityOps.configureJudge')
     wrapper.unmount()
   })
-  it('saves a state probe rule without a question, reference answer, judge or parallel runs', async () => {
+  it('offers only ordinary questions and requires a grading model', async () => {
     const wrapper = mountView(); await flushPromises(); const vm = wrapper.vm as any
-    vm.newPlan(); vm.accountScope = 'manual'; await flushPromises()
-    vm.selectedAccounts = [1]; vm.form.pelican_config.parallel_count = 3
-    await wrapper.find('[data-testid="quality-question-kind"]').setValue('state_probe')
-    expect(wrapper.find('[data-testid="quality-probe-hint"]').exists()).toBe(true)
-    expect(wrapper.find('#quality-prompt').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('qualityOps.judgeTitle')
-    vm.form.pelican_config.quality.remove_group_ids = [21]
-    await vm.save()
-    const request = vi.mocked(scheduledTests.create).mock.calls[0][0] as any
-    expect(request).toMatchObject({ account_id: 1, model_id: 'gpt-6-astra', pelican_config: { question_kind: 'state_probe', prompt: '', parallel_count: 1, quality: { expected_answer: '', action: 'remove_groups', remove_group_ids: [21], auto_restore: false } } })
-    expect(request.pelican_config.quality).not.toHaveProperty('judge')
-    wrapper.unmount()
-  })
-  it('switching a probe rule back to candy restores the question and judge fields', async () => {
-    const wrapper = mountView(); await flushPromises(); const vm = wrapper.vm as any
-    vm.edit({ id: 5, account_id: 1, model_id: 'gpt-6-astra', cron_expression: '*/30 * * * *', enabled: true, max_results: 100, pelican_config: { question_kind: 'state_probe', prompt: '', reasoning_effort: 'high', parallel_count: 1, quality: { expected_answer: '', action: 'disable_scheduling', remove_group_ids: [], auto_restore: true } } })
-    await flushPromises()
-    expect(wrapper.find('#quality-prompt').exists()).toBe(false)
-    await wrapper.find('[data-testid="quality-question-kind"]').setValue('candy')
+    vm.newPlan(); await flushPromises()
+    expect(wrapper.findAll('[data-testid="quality-question-kind"] option').map(option => option.attributes('value'))).toEqual(['candy'])
     expect(wrapper.find('#quality-prompt').exists()).toBe(true)
-    expect(vm.form.pelican_config.quality.expected_answer).toBe('21')
-    expect(vm.form.pelican_config.quality.judge).toEqual({ group_id: 0, model_id: '', prompt: 'qualityOps.defaultJudgePrompt' })
+    expect(wrapper.text()).toContain('qualityOps.judgeTitle')
     await vm.save()
-    expect(scheduledTests.update).not.toHaveBeenCalled()
+    expect(createQualityTemplate).not.toHaveBeenCalled()
     expect(wrapper.find('[role="alert"]').text()).toContain('qualityOps.configureJudge')
-    wrapper.unmount()
-  })
-  it('tags probe rules and labels probe results as full capability, degraded or inconclusive', async () => {
-    const probe = { question_kind: 'state_probe', prompt: '', reasoning_effort: 'high', parallel_count: 1, quality: { expected_answer: '', action: 'disable_scheduling', remove_group_ids: [], auto_restore: false } }
-    vi.mocked(listQualityPlans).mockResolvedValue([{ id: 1, account_id: 1, account_name: 'Probe account', model_id: 'gpt-6-astra', cron_expression: '*/30 * * * *', enabled: true, max_results: 100, pelican_config: probe }] as any)
-    vi.mocked(scheduledTests.listResults).mockResolvedValue([
-      { id: 7, status: 'failed', error_message: 'state_degraded', pelican_config: probe },
-      { id: 6, status: 'failed', error_message: 'state_probe_inconclusive: network', pelican_config: probe },
-      { id: 5, status: 'success', error_message: '', pelican_config: probe }
-    ] as any)
-    vi.mocked(scheduledTests.getResult).mockResolvedValue({ id: 7, status: 'failed', error_message: 'state_degraded', response_text: '判定：降智', pelican_config: probe, quality_judgment: { verdict: 'incorrect', reason: 'new ticket' } } as any)
-    const wrapper = mountView(); await flushPromises(); const vm = wrapper.vm as any
-    expect(wrapper.find('[data-testid="quality-probe-tag"]').exists()).toBe(true)
-    expect(wrapper.find('.rule-warning').exists()).toBe(false)
-    await vm.history(vm.plans[0]); await flushPromises()
-    const labels = wrapper.findAll('.result-navigation button').map(button => button.text())
-    expect(labels[0]).toContain('qualityOps.probeDegraded')
-    expect(labels[1]).toContain('qualityOps.probeInconclusive')
-    expect(labels[2]).toContain('qualityOps.probeHealthy')
-    expect(wrapper.find('[data-testid="quality-result-badge"]').text()).toBe('qualityOps.probeDegraded')
-    expect(wrapper.find('pre').text()).toContain('判定：降智')
-    expect(wrapper.find('.answer-reference').exists()).toBe(false)
-    expect(wrapper.find('.judge-reason').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -538,7 +497,7 @@ describe('quality operations', () => {
     expect(wrapper.get('button[form="quality-rule-form"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-testid="quality-account-scope-all"]').setValue(true)
 
-    await wrapper.get('[data-testid="quality-question-kind"]').setValue('state_probe')
+    vm.form.pelican_config.quality.judge = { group_id: 21, model_id: 'judge-model', prompt: 'Grade the answer' }
     vm.form.pelican_config.quality.action = 'disable_scheduling'; await flushPromises()
     vi.mocked(accountsAPI.list).mockClear()
     vi.mocked(createQualityTemplate).mockResolvedValueOnce({ template: groupRule(), created: 2 })
@@ -549,7 +508,7 @@ describe('quality operations', () => {
     expect(createQualityTemplate).toHaveBeenCalledTimes(1)
     const body = vi.mocked(createQualityTemplate).mock.calls[0][0]
     expect(body.account_filter).toEqual({ group: undefined, type: undefined, search: undefined, statuses: ['active'] })
-    expect(body.pelican_config).toMatchObject({ question_kind: 'state_probe', quality: { action: 'disable_scheduling' } })
+    expect(body.pelican_config).toMatchObject({ question_kind: 'candy', quality: { action: 'disable_scheduling' } })
     expect(body.cron_expression).toBeTruthy()
     expect(wrapper.get('.workspace-message[role="status"]').text()).toContain('qualityOps.templateCreated')
     expect(vm.showForm).toBe(false)
@@ -575,7 +534,7 @@ describe('quality operations', () => {
     vm.newPlan(); await flushPromises()
     await wrapper.get('[data-testid="quality-account-group"]').setValue('21'); await flushPromises()
     expect(wrapper.get('button[form="quality-rule-form"]').attributes('disabled')).toBeUndefined()
-    await wrapper.get('[data-testid="quality-question-kind"]').setValue('state_probe')
+    vm.form.pelican_config.quality.judge = { group_id: 21, model_id: 'judge-model', prompt: 'Grade the answer' }
     vm.form.pelican_config.quality.action = 'disable_scheduling'
     await vm.save(); await flushPromises()
     expect(createQualityTemplate).toHaveBeenCalledWith(expect.objectContaining({ account_filter: expect.objectContaining({ group: '21', statuses: ['active'] }) }))
@@ -599,7 +558,7 @@ describe('quality operations', () => {
     vi.mocked(createQualityTemplate).mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce({ template: groupRule(), created: 3 })
     const wrapper = mountView(); await flushPromises(); const vm = wrapper.vm as any
     vm.newPlan(); await flushPromises()
-    await wrapper.get('[data-testid="quality-question-kind"]').setValue('state_probe')
+    vm.form.pelican_config.quality.judge = { group_id: 21, model_id: 'judge-model', prompt: 'Grade the answer' }
     vm.form.pelican_config.quality.action = 'disable_scheduling'
     await vm.save()
     expect(wrapper.find('[role="alert"]').text()).toContain('failed')

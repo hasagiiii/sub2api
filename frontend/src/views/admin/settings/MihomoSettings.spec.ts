@@ -29,7 +29,7 @@ describe('Mihomo IP management', () => {
     wrapper = mountPanel(); await flushPromises()
     expect(wrapper.text()).toContain('机场 A'); expect(wrapper.text()).toContain('source-o')
     expect(wrapper.find('#mihomo-subscriptions').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('设为打票代理'); expect(post).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
   })
   it('adds subscriptions without replacing existing sources and clears a successful draft', async () => {
     wrapper = mountPanel(); await flushPromises(); await click('添加订阅')

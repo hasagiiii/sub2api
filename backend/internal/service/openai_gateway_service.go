@@ -25,7 +25,6 @@ import (
 	"github.com/cespare/xxhash/v2"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
-	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -472,11 +471,6 @@ var ErrNoAvailableCompactAccounts = errors.New("no available accounts support /r
 type OpenAIGatewayService struct {
 	priorityScheduling prioritySchedulingState
 
-	harvestIPPoolMu           sync.Mutex
-	harvestIPPoolExits        []harvestIPPoolExit
-	harvestIPPoolSyncedAt     time.Time
-	harvestIPPoolCursor       atomic.Uint64
-	codexHarvestRunMu         sync.RWMutex
 	accountRepo               AccountRepository
 	proxyRepo                 ProxyRepository
 	usageLogRepo              UsageLogRepository
@@ -549,22 +543,8 @@ type OpenAIGatewayService struct {
 	// 剥离跨账号回带（openai_codex_turn_state.go）。
 	openaiCodexTurnStateOrigins sync.Map
 	openaiCodexTurnStateWrites  atomic.Uint64
-	// openaiCodexTickets: accountID\x00model → *openAICodexTicket，292 长度门票。
-	openaiCodexTickets             sync.Map
-	codex780Routes                 codex780RouteCache
-	openaiCodexTicketStateMu       sync.Mutex
-	openaiCodexTicketCursors       sync.Map // codexHarvestTier -> *atomic.Uint64
-	openaiCodexTicketFlight        singleflight.Group
-	openaiCodexTicketProbeCooldown sync.Map // accountID\x00model -> time.Time
-	openaiCodexTicketChatHold      sync.Map // accountID -> *int64 in-flight bound chats
-	openaiCodexTicketLifecycleMu   sync.Mutex
-	openaiCodexTicketCancel        context.CancelFunc
-	openaiCodexTicketDone          chan struct{}
-	openaiCodexTicketStopped       bool
 
 	requireLatestTurnAdmission bool
-	codexHarvest               *CodexHarvestService
-	codexHarvestRoundActive    atomic.Bool
 
 	accountUserLimit *AccountUserLimitService
 }
@@ -684,7 +664,6 @@ func NewOpenAIGatewayService(
 		option(svc)
 	}
 	svc.logOpenAIWSModeBootstrap()
-	svc.StartOpenAICodexTicketHarvester()
 	return svc
 }
 

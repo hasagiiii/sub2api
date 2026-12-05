@@ -4024,7 +4024,7 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SubscriptionPriorityWai
 	require.Equal(t, openAIAccountScheduleLayerLoadBalance, decision.Layer)
 }
 
-func TestOpenAIGatewayService_SelectAccountWithScheduler_YieldsStickyToHigherPriorityTicket(t *testing.T) {
+func TestOpenAIGatewayService_SelectAccountWithScheduler_KeepsStickyDespiteHigherPriority(t *testing.T) {
 	ctx := context.Background()
 	groupID := int64(3)
 	sticky := Account{
@@ -4051,22 +4051,13 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_YieldsStickyToHigherPri
 		GroupIDs:    []int64{groupID},
 		Credentials: map[string]any{"access_token": "tok", "chatgpt_account_id": "acc-20x"},
 	}
-	attachReadyCodexTicket(&sticky, "gpt-6-astra")
-	attachReadyCodexTicket(&preferred, "gpt-6-astra")
 
 	cache := &schedulerTestGatewayCache{
 		sessionBindings: map[string]int64{
-			"openai:session_hash_ticket": sticky.ID,
+			"openai:session_hash_ordinary": sticky.ID,
 		},
 	}
 	cfg := &config.Config{}
-	cfg.Gateway.OpenAICodexTicket = config.OpenAICodexTicketConfig{
-		Enabled:      true,
-		TargetLength: 292,
-		TTLSeconds:   3600,
-		FailClosed:   true,
-		Models:       []string{"gpt-6-astra", "gpt-5.6-sol"},
-	}
 	cfg.Gateway.OpenAIWS.SchedulerScoreWeights.Priority = 1
 	cfg.Gateway.OpenAIWS.SchedulerScoreWeights.Load = 1
 	cfg.Gateway.OpenAIWS.SchedulerScoreWeights.Queue = 1
@@ -4083,7 +4074,7 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_YieldsStickyToHigherPri
 		ctx,
 		&groupID,
 		"",
-		"session_hash_ticket",
+		"session_hash_ordinary",
 		"gpt-6-astra",
 		nil,
 		OpenAIUpstreamTransportAny,
@@ -4092,16 +4083,15 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_YieldsStickyToHigherPri
 	require.NoError(t, err)
 	require.NotNil(t, selection)
 	require.NotNil(t, selection.Account)
-	require.Equal(t, preferred.ID, selection.Account.ID)
-	require.Equal(t, openAIAccountScheduleLayerLoadBalance, decision.Layer)
-	require.False(t, decision.StickySessionHit)
-	require.Equal(t, preferred.ID, cache.sessionBindings["openai:session_hash_ticket"])
+	require.Equal(t, sticky.ID, selection.Account.ID)
+	require.True(t, decision.StickySessionHit)
+	require.Equal(t, sticky.ID, cache.sessionBindings["openai:session_hash_ordinary"])
 	if selection.ReleaseFunc != nil {
 		selection.ReleaseFunc()
 	}
 }
 
-func TestOpenAIGatewayService_SelectAccountWithScheduler_SkipHarvestRemainsSchedulable(t *testing.T) {
+func TestOpenAIGatewayService_SelectAccountWithScheduler_OrdinaryOAuthRemainsSchedulable(t *testing.T) {
 	ctx := context.Background()
 	groupID := int64(3)
 	skipped := Account{
@@ -4115,9 +4105,8 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SkipHarvestRemainsSched
 		Priority:    100,
 		GroupIDs:    []int64{groupID},
 		Credentials: map[string]any{"access_token": "tok", "chatgpt_account_id": "acc-5x"},
-		Extra:       map[string]any{OpenAICodexSkipHarvestExtraKey: true},
 	}
-	harvester := Account{
+	preferred := Account{
 		ID:          20,
 		Name:        "20x",
 		Platform:    PlatformOpenAI,
@@ -4129,28 +4118,19 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SkipHarvestRemainsSched
 		GroupIDs:    []int64{groupID},
 		Credentials: map[string]any{"access_token": "tok", "chatgpt_account_id": "acc-20x"},
 	}
-	attachReadyCodexTicket(&skipped, "gpt-6-astra")
-	attachReadyCodexTicket(&harvester, "gpt-6-astra")
 
 	cache := &schedulerTestGatewayCache{
 		sessionBindings: map[string]int64{
-			"openai:session_hash_ticket": skipped.ID,
+			"openai:session_hash_ordinary": skipped.ID,
 		},
 	}
 	cfg := &config.Config{}
-	cfg.Gateway.OpenAICodexTicket = config.OpenAICodexTicketConfig{
-		Enabled:      true,
-		TargetLength: 292,
-		TTLSeconds:   3600,
-		FailClosed:   true,
-		Models:       []string{"gpt-6-astra", "gpt-5.6-sol"},
-	}
 	cfg.Gateway.OpenAIWS.SchedulerScoreWeights.Priority = 1
 	cfg.Gateway.OpenAIWS.SchedulerScoreWeights.Load = 1
 	cfg.Gateway.OpenAIWS.SchedulerScoreWeights.Queue = 1
 
 	svc := &OpenAIGatewayService{
-		accountRepo:        schedulerTestOpenAIAccountRepo{accounts: []Account{skipped, harvester}},
+		accountRepo:        schedulerTestOpenAIAccountRepo{accounts: []Account{skipped, preferred}},
 		cache:              cache,
 		cfg:                cfg,
 		rateLimitService:   newOpenAIAdvancedSchedulerRateLimitService("true"),
@@ -4161,7 +4141,7 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SkipHarvestRemainsSched
 		ctx,
 		&groupID,
 		"",
-		"session_hash_ticket",
+		"session_hash_ordinary",
 		"gpt-6-astra",
 		nil,
 		OpenAIUpstreamTransportAny,
@@ -4170,9 +4150,8 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SkipHarvestRemainsSched
 	require.NoError(t, err)
 	require.NotNil(t, selection)
 	require.NotNil(t, selection.Account)
-	require.Equal(t, harvester.ID, selection.Account.ID)
-	require.Equal(t, openAIAccountScheduleLayerLoadBalance, decision.Layer)
-	require.False(t, decision.StickySessionHit)
+	require.Equal(t, skipped.ID, selection.Account.ID)
+	require.True(t, decision.StickySessionHit)
 	if selection.ReleaseFunc != nil {
 		selection.ReleaseFunc()
 	}
@@ -4197,7 +4176,7 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SkipHarvestRemainsSched
 	}
 
 	bare := skipped
-	bare.Extra = map[string]any{OpenAICodexSkipHarvestExtraKey: true}
+	bare.Extra = nil
 	svc.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{bare}}
 	selection, _, err = svc.SelectAccountWithScheduler(
 		ctx,

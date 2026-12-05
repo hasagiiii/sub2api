@@ -9,20 +9,20 @@ function render(modelValue: Record<string, unknown> = config) {
   return mount(PelicanTestFields, { props: { modelValue: modelValue as any }, global: { stubs: { Select: SelectStub, TextArea: true, Input: true } } })
 }
 describe('PelicanTestFields question kinds', () => {
-  it('offers the state probe and switches to a prompt-free single run', async () => {
+  it('offers only supported question kinds and ignores removed probe selection', async () => {
     const wrapper = render()
     expect(wrapper.find('text-area-stub').exists()).toBe(true)
     const question = wrapper.findAllComponents(SelectStub)[0]
-    expect(question.props('options').map((o: { value: string }) => o.value)).toEqual(['candy', 'pelican', 'state_probe'])
+    expect(question.props('options').map((o: { value: string }) => o.value)).toEqual(['candy', 'pelican'])
     question.vm.$emit('update:modelValue', 'state_probe')
-    expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([{ ...config, question_kind: 'state_probe', prompt: '', parallel_count: 1, reasoning_effort: 'high' }])
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     wrapper.unmount()
   })
-  it('hides the question and parallel fields for probe plans and restores them for candy', async () => {
-    const wrapper = render({ ...config, question_kind: 'state_probe', prompt: '', parallel_count: 1 })
-    expect(wrapper.find('[data-testid="state-probe-hint"]').exists()).toBe(true)
-    expect(wrapper.find('text-area-stub').exists()).toBe(false)
-    expect(wrapper.findAllComponents(SelectStub)).toHaveLength(1)
+  it('keeps question fields available when switching to candy', async () => {
+    const wrapper = render()
+    expect(wrapper.find('[data-testid="state-probe-hint"]').exists()).toBe(false)
+    expect(wrapper.find('text-area-stub').exists()).toBe(true)
+    expect(wrapper.findAllComponents(SelectStub)).toHaveLength(2)
     wrapper.findAllComponents(SelectStub)[0].vm.$emit('update:modelValue', 'candy')
     expect(wrapper.emitted('update:modelValue')?.[0]?.[0]).toMatchObject({ question_kind: 'candy', prompt: CANDY_PROMPT })
     wrapper.unmount()

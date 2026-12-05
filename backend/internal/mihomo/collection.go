@@ -144,38 +144,3 @@ func (c *Collection) Close() error {
 	})
 	return result
 }
-
-// PinNode uses a dedicated lane, even when the node was retired from harvesting.
-// Explicitly disabled/failed nodes and country exclusions remain enforced.
-func PinNode(ctx context.Context, name string) (string, func(), error) {
-	noop := func() {}
-	m := managedManager()
-	if m == nil {
-		return "", noop, errors.New("managed Mihomo is not running")
-	}
-	if err := m.acquire(ctx); err != nil {
-		return "", noop, err
-	}
-	m.mu.Lock()
-	snapshot := m.saved
-	closed := m.closed
-	running := m.state.Running
-	m.mu.Unlock()
-	allowed := false
-	for _, n := range snapshot.Nodes {
-		if n["name"] == name && countryAllowed(snapshot, name) && (snapshot.Disabled[name] == "" || snapshot.Disabled[name] == "used") {
-			allowed = true
-		}
-	}
-	if !allowed || closed || !running {
-		m.release()
-		return "", noop, errors.New("ticket exit is unavailable")
-	}
-	payload, _ := json.Marshal(map[string]string{"name": name})
-	if err := m.control(ctx, http.MethodPut, "/proxies/"+collectionGroup(0), snapshot.Secret, payload); err != nil {
-		m.release()
-		return "", noop, err
-	}
-	var once sync.Once
-	return collectionProxy(0), func() { once.Do(m.release) }, nil
-}

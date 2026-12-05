@@ -2,8 +2,7 @@ package service
 
 import "github.com/Wei-Shaw/sub2api/internal/config"
 
-// The production composition root attaches optional services before starting
-// the harvest loop; no post-construction setter races with startup.
+// OpenAIGatewayDependencies groups the gateway's production dependencies.
 type OpenAIGatewayDependencies struct {
 	Accounts                  AccountRepository
 	Proxies                   ProxyRepository
@@ -31,7 +30,6 @@ type OpenAIGatewayDependencies struct {
 	Settings                  *SettingService
 	Quotas                    UserPlatformQuotaRepository
 	RPMCache                  RPMCache
-	Harvest                   *CodexHarvestService
 }
 
 func ProvideOpenAIGatewayService(d OpenAIGatewayDependencies) *OpenAIGatewayService {
@@ -39,6 +37,5 @@ func ProvideOpenAIGatewayService(d OpenAIGatewayDependencies) *OpenAIGatewayServ
 		d.GroupRates, d.Cache, d.ResponsesImageStatusStore, d.Config, d.Scheduler, d.Concurrency, d.Billing, d.RateLimit,
 		d.BillingCache, d.Upstream, d.Deferred, d.OpenAITokens, d.GrokTokens, d.Pricing,
 		d.Channels, d.BalanceNotify, d.Settings, d.Quotas, d.COSService,
-		WithOpenAIRPMCache(d.RPMCache),
-		func(s *OpenAIGatewayService) { s.codexHarvest = d.Harvest })
+		WithOpenAIRPMCache(d.RPMCache))
 }

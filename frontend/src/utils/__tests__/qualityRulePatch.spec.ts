@@ -36,19 +36,15 @@ describe('quality rule partial updates', () => {
     expect(JSON.stringify([first, second])).toBe(before)
   })
 
-  it('switches to a probe while preserving each rule’s own action and restoration policy', () => {
-    const input = draft(); input.pelican_config.question_kind = 'state_probe'
+  it('updates questions and grading while preserving each rule’s action and restoration policy', () => {
+    const input = draft()
     const updated = buildQualityRulePatch(plan(), input, ['test'])
-    expect(updated.pelican_config).toMatchObject({ question_kind: 'state_probe', prompt: '', parallel_count: 1,
-      quality: { expected_answer: '', action: 'remove_groups', remove_group_ids: [99], auto_restore: false } })
-    expect(updated.pelican_config!.quality).not.toHaveProperty('judge')
+    expect(updated.pelican_config).toMatchObject({ question_kind: 'candy', prompt: 'New question', parallel_count: 3,
+      quality: { expected_answer: '42', action: 'remove_groups', remove_group_ids: [99], auto_restore: false, judge: input.pelican_config.quality.judge } })
   })
 
-  it('does not convert probe rules when editing only failure actions', () => {
+  it('preserves the question and judge when editing only failure actions', () => {
     const rule = plan()
-    rule.pelican_config!.question_kind = 'state_probe'
-    rule.pelican_config!.prompt = ''; rule.pelican_config!.parallel_count = 1
-    rule.pelican_config!.quality!.expected_answer = ''; delete rule.pelican_config!.quality!.judge
     expect(buildQualityRulePatch(rule, draft(), ['action']).pelican_config).toEqual({
       ...rule.pelican_config, quality: { ...rule.pelican_config!.quality, remove_group_ids: [21] },
     })

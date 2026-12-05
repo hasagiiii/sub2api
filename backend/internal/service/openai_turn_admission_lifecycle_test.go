@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/config"
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -29,7 +28,7 @@ func (c *turnAdmissionNativeConn) WriteJSON(ctx context.Context, value any) erro
 // immutable diagnostic suites. All upstreams are synthetic/in-memory.
 func TestOpenAITurnAdmissionDrainsCurrentRejectsNext(t *testing.T) {
 	for _, mode := range []string{OpenAIWSIngressModeCtxPool, OpenAIWSIngressModeDedicated, OpenAIWSIngressModePassthrough} {
-		for _, change := range []string{"ticket_expiry", "account_expiry", "ticketless_model"} {
+		for _, change := range []string{"account_expiry"} {
 			t.Run(mode+"/"+change, func(t *testing.T) {
 				gin.SetMode(gin.TestMode)
 				ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -40,26 +39,12 @@ func TestOpenAITurnAdmissionDrainsCurrentRejectsNext(t *testing.T) {
 				cfg.Gateway.OpenAIWS.IngressInterTurnIdleTimeoutSeconds = 3
 				cfg.Gateway.OpenAIWS.MaxConnsPerAccount = 1
 				cfg.Gateway.OpenAIWS.MaxIdlePerAccount = 1
-				cfg.Gateway.OpenAICodexTicket = config.OpenAICodexTicketConfig{
-					Enabled: true, FailClosed: true, Models: []string{"gpt-5.6-sol", "gpt-6-astra"},
-				}
-				a := ticketTestAccount(731)
+				a := admissionTestAccount(731)
 				a.Concurrency = 1
 				a.Extra = map[string]any{"openai_oauth_responses_websockets_v2_mode": mode}
 				firstModel, nextModel := "gpt-6-astra", "gpt-6-astra"
 				expiry := time.Now().Add(650 * time.Millisecond)
-				ticketExpiry := expiry
-				if change == "account_expiry" {
-					a.ExpiresAt, a.AutoPauseOnExpired = &expiry, true
-					ticketExpiry = time.Now().Add(time.Hour)
-				}
-				if change == "ticketless_model" {
-					firstModel, ticketExpiry = "gpt-5.6-sol", time.Now().Add(time.Hour)
-				}
-				a.Extra[openAICodexTicketExtraKey(firstModel)] = &openAICodexTicket{
-					AccountID: a.ID, Model: firstModel, State: fakeCodexTicketState(292), Length: 292,
-					CapturedAt: time.Now(), IssuedAt: time.Now(), ExpiresAt: ticketExpiry, Identity: ticketIdentity(a),
-				}
+				a.ExpiresAt, a.AutoPauseOnExpired = &expiry, true
 				upstream := newStagedPassthroughConn()
 				svc := newPassthroughLifecycleService(cfg, upstream)
 				// Use the same authoritative-reader boundary as the production
@@ -93,14 +78,6 @@ func TestOpenAITurnAdmissionDrainsCurrentRejectsNext(t *testing.T) {
 				upstream.Send(`{"type":"response.output_text.delta","delta":"started"}`)
 				readType("response.output_text.delta")
 				switch change {
-				case "ticket_expiry":
-					// Persisted ticket timestamps lose their monotonic component.
-					// Wait for the same clock/predicate as admission instead of assuming
-					// a short Sleep guarantees expiry under wall-clock adjustments.
-					require.Eventually(t, func() bool {
-						ticket := svc.lookupOpenAICodexTicket(a, firstModel)
-						return !ticket.valid(time.Now(), 292)
-					}, 2*time.Second, 10*time.Millisecond)
 				case "account_expiry":
 					require.Eventually(t, func() bool {
 						return !time.Now().Before(expiry)

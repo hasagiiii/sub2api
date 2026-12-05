@@ -36,36 +36,32 @@ type CustomEndpoint struct {
 
 // SystemSettings represents the admin settings API response payload.
 type SystemSettings struct {
-	OpenAICodexTicketHarvestScope       service.CodexTicketHarvestScope `json:"openai_codex_ticket_harvest_scope"`
-	OpenAICodexTicketStrictResponse     bool                            `json:"openai_codex_ticket_strict_response,omitempty"`
-	OpenAICodexTicketFailClosed         bool                            `json:"openai_codex_ticket_fail_closed"`
-	OpenAICodexTicketStrategy           string                          `json:"openai_codex_ticket_strategy"`
-	RegistrationEnabled                 bool                            `json:"registration_enabled"`
-	EmailVerifyEnabled                  bool                            `json:"email_verify_enabled"`
-	RegistrationEmailSuffixWhitelist    []string                        `json:"registration_email_suffix_whitelist"`
-	RegistrationEmailDomainQuotaEnabled bool                            `json:"registration_email_domain_quota_enabled"`
-	PromoCodeEnabled                    bool                            `json:"promo_code_enabled"`
-	PasswordResetEnabled                bool                            `json:"password_reset_enabled"`
-	FrontendURL                         string                          `json:"frontend_url"`
-	InvitationCodeEnabled               bool                            `json:"invitation_code_enabled"`
-	TotpEnabled                         bool                            `json:"totp_enabled"`                   // TOTP 双因素认证
-	TotpEncryptionKeyConfigured         bool                            `json:"totp_encryption_key_configured"` // TOTP 加密密钥是否已配置
-	PasskeyEnabled                      bool                            `json:"passkey_enabled"`
-	PasskeyConfigured                   bool                            `json:"passkey_configured"`
-	PasskeyRPID                         string                          `json:"passkey_rp_id"`
-	PasskeyRPOrigins                    []string                        `json:"passkey_rp_origins"`
-	SessionBindingEnabled               bool                            `json:"session_binding_enabled"`  // 会话 IP/UA 绑定
-	StepUpEnabled                       bool                            `json:"step_up_enabled"`          // 敏感操作 step-up 2FA
-	AuditLogRetentionDays               int                             `json:"audit_log_retention_days"` // 审计日志保留天数
-	LoginAgreementEnabled               bool                            `json:"login_agreement_enabled"`
-	LoginAgreementMode                  string                          `json:"login_agreement_mode"`
-	LoginAgreementUpdatedAt             string                          `json:"login_agreement_updated_at"`
-	LoginAgreementDocuments             []LoginAgreementDocument        `json:"login_agreement_documents"`
-	CompanyUpgradeChargeEnabled         bool                            `json:"company_upgrade_charge_enabled"` // 企业升级是否收费/冻结资金
-	CompanyUpgradeFee                   float64                         `json:"company_upgrade_fee"`
-	CompanyApplicationsEnabled          bool                            `json:"company_applications_enabled"`
-	CompanyIAMEnabled                   bool                            `json:"company_iam_enabled"`
-	CompanyDocumentationURL             string                          `json:"company_documentation_url"`
+	RegistrationEnabled                 bool                     `json:"registration_enabled"`
+	EmailVerifyEnabled                  bool                     `json:"email_verify_enabled"`
+	RegistrationEmailSuffixWhitelist    []string                 `json:"registration_email_suffix_whitelist"`
+	RegistrationEmailDomainQuotaEnabled bool                     `json:"registration_email_domain_quota_enabled"`
+	PromoCodeEnabled                    bool                     `json:"promo_code_enabled"`
+	PasswordResetEnabled                bool                     `json:"password_reset_enabled"`
+	FrontendURL                         string                   `json:"frontend_url"`
+	InvitationCodeEnabled               bool                     `json:"invitation_code_enabled"`
+	TotpEnabled                         bool                     `json:"totp_enabled"`                   // TOTP 双因素认证
+	TotpEncryptionKeyConfigured         bool                     `json:"totp_encryption_key_configured"` // TOTP 加密密钥是否已配置
+	PasskeyEnabled                      bool                     `json:"passkey_enabled"`
+	PasskeyConfigured                   bool                     `json:"passkey_configured"`
+	PasskeyRPID                         string                   `json:"passkey_rp_id"`
+	PasskeyRPOrigins                    []string                 `json:"passkey_rp_origins"`
+	SessionBindingEnabled               bool                     `json:"session_binding_enabled"`  // 会话 IP/UA 绑定
+	StepUpEnabled                       bool                     `json:"step_up_enabled"`          // 敏感操作 step-up 2FA
+	AuditLogRetentionDays               int                      `json:"audit_log_retention_days"` // 审计日志保留天数
+	LoginAgreementEnabled               bool                     `json:"login_agreement_enabled"`
+	LoginAgreementMode                  string                   `json:"login_agreement_mode"`
+	LoginAgreementUpdatedAt             string                   `json:"login_agreement_updated_at"`
+	LoginAgreementDocuments             []LoginAgreementDocument `json:"login_agreement_documents"`
+	CompanyUpgradeChargeEnabled         bool                     `json:"company_upgrade_charge_enabled"` // 企业升级是否收费/冻结资金
+	CompanyUpgradeFee                   float64                  `json:"company_upgrade_fee"`
+	CompanyApplicationsEnabled          bool                     `json:"company_applications_enabled"`
+	CompanyIAMEnabled                   bool                     `json:"company_iam_enabled"`
+	CompanyDocumentationURL             string                   `json:"company_documentation_url"`
 	// 可信代理动态拉取（switch-trusted-proxies-dynamic）
 	TrustedProxiesDynamicEnabled    bool                                `json:"trusted_proxies_dynamic_enabled"`
 	TrustedProxiesDynamicSources    []service.TrustedProxyDynamicSource `json:"trusted_proxies_dynamic_sources"`
@@ -254,14 +250,9 @@ type SystemSettings struct {
 	OpenAICodexClientVersionSynced         string `json:"openai_codex_client_version_synced"`
 	OpenAICodexVersionAutoSyncEnabled      bool   `json:"openai_codex_version_auto_sync_enabled"`
 
-	OpenAICodexTicketEnabled                bool     `json:"openai_codex_ticket_enabled"`
-	OpenAICodexTicketHarvestProxyURL        string   `json:"openai_codex_ticket_harvest_proxy_url"`
-	OpenAICodexTicketStaticProxyURL         string   `json:"openai_codex_ticket_static_proxy_url,omitempty"`
-	OpenAICodexTicketHarvestProxyConfigured bool     `json:"openai_codex_ticket_harvest_proxy_configured"`
-	OpenAICodexTicketModels                 []string `json:"openai_codex_ticket_models"`
-	ClaudeCodeClientVersion                 string   `json:"claude_code_client_version"`
-	ClaudeCodeClientVersionSynced           string   `json:"claude_code_client_version_synced"`
-	ClaudeCodeVersionAutoSyncEnabled        bool     `json:"claude_code_version_auto_sync_enabled"`
+	ClaudeCodeClientVersion          string `json:"claude_code_client_version"`
+	ClaudeCodeClientVersionSynced    string `json:"claude_code_client_version_synced"`
+	ClaudeCodeVersionAutoSyncEnabled bool   `json:"claude_code_version_auto_sync_enabled"`
 
 	// codex_cli_only 加固
 	MinCodexVersion                      string `json:"min_codex_version"`

@@ -1048,7 +1048,6 @@ var ProviderSet = wire.NewSet(
 	ProvideOpenAIGatewayService,
 	wire.Struct(new(OpenAIGatewayDependencies), "*"),
 	ProvideAccountUserLimitService,
-	ProvideCodexHarvestService,
 	ProvideImageStorageSettingService,
 	ProvideImageTaskService,
 	ProvideBatchImageModelPricingResolver,

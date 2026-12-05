@@ -34,9 +34,15 @@ const (
 )
 
 func (s *AccountTestService) RunPelicanBackground(ctx context.Context, accountID int64, model string, cfg *PelicanTestConfig) (*ScheduledTestResult, error) {
-	// 探针题型不下发题目，直接走门票探针。
-	if isOpenAICodexStateProbePlan(cfg) {
-		return s.runOpenAICodexStateProbeScheduled(ctx, accountID, model, cfg)
+	// Persisted plans can bypass create/update validation. Reject unsupported
+	// kinds before legacy prompt normalization or any account/network access.
+	if cfg == nil {
+		return nil, fmt.Errorf("pelican config is required")
+	}
+	switch cfg.QuestionKind {
+	case "", "pelican", "candy":
+	default:
+		return nil, fmt.Errorf("invalid question kind")
 	}
 	// Recognize the exact built-in question in legacy HTML plans as well.
 	if isBuiltinCandyPlan(cfg) {
@@ -99,21 +105,6 @@ func (s *ScheduledTestRunnerService) runPelicanPlan(ctx context.Context, plan *S
 	if err != nil || !claimed {
 		return
 	}
-	// Legacy rules can target API-key accounts, or an account can change type
-	// after a rule is saved. Advance the claimed schedule without running a
-	// probe or recording a misleading inconclusive quality round.
-	if isOpenAICodexStateProbePlan(plan.PelicanConfig) && s.accountTestSvc != nil {
-		account, lookupErr := s.accountTestSvc.accountRepo.GetByID(ctx, plan.AccountID)
-		if lookupErr != nil || openAICodexStateProbeUnsupportedReason(account, plan.ModelID) != "" {
-			logger.LegacyPrintf("service.scheduled_test_runner", "state probe plan=%d account=%d skipped: account unavailable or unsupported", plan.ID, plan.AccountID)
-			finishCtx, stop := context.WithTimeout(context.Background(), 30*time.Second)
-			defer stop()
-			if finishErr := s.planRepo.FinishPelican(finishCtx, plan.ID, until, time.Now()); finishErr != nil {
-				logger.LegacyPrintf("service.scheduled_test_runner", "pelican plan=%d finish failed: %v", plan.ID, finishErr)
-			}
-			return
-		}
-	}
 	runCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	results := make([]*ScheduledTestResult, plan.PelicanConfig.ParallelCount)
@@ -151,7 +142,7 @@ func (s *ScheduledTestRunnerService) runPelicanPlan(ctx context.Context, plan *S
 			logger.LegacyPrintf("service.scheduled_test_runner", "pelican plan=%d save failed: %v", plan.ID, err)
 		}
 	}
-	if succeeded && plan.AutoRecover && plan.PelicanConfig.Quality == nil && !isBuiltinCandyPlan(plan.PelicanConfig) && !isOpenAICodexStateProbePlan(plan.PelicanConfig) {
+	if succeeded && plan.AutoRecover && plan.PelicanConfig.Quality == nil && !isBuiltinCandyPlan(plan.PelicanConfig) {
 		s.tryRecoverAccount(saveCtx, plan.AccountID, plan.ID)
 	}
 	if err := s.planRepo.FinishPelican(saveCtx, plan.ID, until, time.Now()); err != nil {
@@ -182,8 +173,7 @@ func (s *ScheduledTestRunnerService) runPelicanSample(ctx context.Context, plan 
 	if result == nil {
 		return failure("scheduled_test_empty_result: background sample returned no result")
 	}
-	// 探针题型的结果自带 correct/incorrect/unknown 判定，不经过判题模型。
-	if plan.PelicanConfig.Quality != nil && result.Status == "success" && !isOpenAICodexStateProbePlan(plan.PelicanConfig) {
+	if plan.PelicanConfig.Quality != nil && result.Status == "success" {
 		var judgment *QualityJudgment
 		if s.judgeQuality != nil {
 			judgment = s.judgeQuality(ctx, plan.AccountID, plan.PelicanConfig, result.ResponseText)

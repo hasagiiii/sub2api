@@ -76,7 +76,14 @@ func TestOpenAIWSHTTPBridgeAdmissionFailureClearsStickyState(t *testing.T) {
 		sessionHash       = "bridge-admission-session"
 		responseID        = "resp_bridge_rejected"
 	)
-	selected := ticketTestAccount(accountID)
+	selected := &Account{
+		ID:          accountID,
+		Platform:    PlatformOpenAI,
+		Type:        AccountTypeOAuth,
+		Status:      StatusActive,
+		Schedulable: true,
+		Credentials: map[string]any{"access_token": "tok", "chatgpt_account_id": "acc-1"},
+	}
 	latest := *selected
 	latest.Schedulable = false
 

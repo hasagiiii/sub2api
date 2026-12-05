@@ -21,6 +21,18 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+type openAITestFuncUpstream struct {
+	do func(*http.Request) (*http.Response, error)
+}
+
+func (u *openAITestFuncUpstream) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+	return u.do(req)
+}
+
+func (u *openAITestFuncUpstream) DoWithTLS(req *http.Request, _ string, _ int64, _ int, _ *tlsfingerprint.Profile) (*http.Response, error) {
+	return u.do(req)
+}
+
 type batchImageUpstream struct {
 	calls       atomic.Int32
 	active      atomic.Int32
@@ -377,7 +389,7 @@ func TestOpenAIImagesBatchCountsEachActualSendForRPM(t *testing.T) {
 func TestOpenAIImagesBatchResponsesFallback(t *testing.T) {
 	var directCalls, responsesCalls atomic.Int32
 	var badCount atomic.Bool
-	upstream := &codexTicketFuncUpstream{do: func(req *http.Request) (*http.Response, error) {
+	upstream := &openAITestFuncUpstream{do: func(req *http.Request) (*http.Response, error) {
 		body, err := io.ReadAll(req.Body)
 		if err != nil {
 			return nil, err

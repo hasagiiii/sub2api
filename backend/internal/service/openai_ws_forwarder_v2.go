@@ -201,34 +201,15 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 
 	acquireCtx, acquireCancel := context.WithTimeout(ctx, s.openAIWSAcquireTimeout())
 	defer acquireCancel()
-	if s.boundCodexTicketFromHeader(ctx, wsHeaders, account) != nil {
-		defer s.holdCodexTicketChat(account)()
-	}
-
-	proxyURL, releaseHarvest, pinErr := s.pinCodexTicketWSAcquire(acquireCtx, wsHeaders, account)
-	if pinErr != nil {
-		return nil, wrapOpenAIWSFallback("codex_ticket_unavailable", pinErr)
-	}
-	defer releaseHarvest()
+	proxyURL := openAIAccountProxyURL(account)
 
 	lease, err := s.getOpenAIWSConnPool().Acquire(acquireCtx, openAIWSAcquireRequest{
 		Account: account,
 		WSURL:   wsURL,
 		Headers: wsHeaders,
 		HeadersFactory: func(factoryCtx context.Context, headers http.Header) (http.Header, error) {
-			latest, err := s.admitOpenAITurnForGroup(factoryCtx, groupID, account, mappedModel)
+			_, err := s.admitOpenAITurnForGroup(factoryCtx, groupID, account, mappedModel)
 			if err != nil {
-				s.invalidateOpenAIWSTurnStateAfterAdmissionFailure(
-					factoryCtx,
-					groupID,
-					sessionHash,
-					previousResponseID,
-					account.ID,
-					err,
-				)
-				return nil, err
-			}
-			if err := s.applyOpenAICodexTicket(factoryCtx, latest, mappedModel, headers, "websocket"); err != nil {
 				s.invalidateOpenAIWSTurnStateAfterAdmissionFailure(
 					factoryCtx,
 					groupID,
@@ -241,23 +222,12 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 			}
 			return s.refreshOpenAIAgentIdentityHeaders(factoryCtx, account, headers)
 		},
-		BindHandshake: func(headers http.Header) *openAIWSTurnBinding {
-			return s.bindOpenAIWSHandshake(account, mappedModel, headers)
-		},
-		CheckBinding: func(checkCtx context.Context, b *openAIWSTurnBinding) error {
+		CheckAdmission: func(checkCtx context.Context, identity *openAIWSConnectionIdentity) error {
 			latest, err := s.admitOpenAITurnForGroup(checkCtx, groupID, account, mappedModel)
-			if err != nil {
-				s.invalidateOpenAIWSTurnStateAfterAdmissionFailure(
-					checkCtx,
-					groupID,
-					sessionHash,
-					previousResponseID,
-					account.ID,
-					err,
-				)
-				return err
+			if err == nil {
+				err = identity.check(latest)
 			}
-			if err := s.checkOpenAIWSBinding(latest, mappedModel, b); err != nil {
+			if err != nil {
 				s.invalidateOpenAIWSTurnStateAfterAdmissionFailure(
 					checkCtx,
 					groupID,
@@ -390,7 +360,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	checkBeforeWrite := func() error {
 		latest, err := s.admitOpenAITurn(ctx, c, account, mappedModel)
 		if err == nil {
-			err = s.checkOpenAIWSBinding(latest, mappedModel, lease.conn.turnBinding)
+			err = lease.conn.connectionIdentity.check(latest)
 		}
 		if err != nil {
 			s.invalidateOpenAIWSTurnStateAfterAdmissionFailure(

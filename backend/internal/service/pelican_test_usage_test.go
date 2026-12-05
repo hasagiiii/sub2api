@@ -152,6 +152,31 @@ func TestPelicanGroupCostNoAccountIsFree(t *testing.T) {
 	require.False(t, got.CostIncomplete)
 }
 
+func TestRunPelicanBackgroundAcceptsSupportedKinds(t *testing.T) {
+	for _, kind := range []string{"", "pelican", "candy"} {
+		t.Run(kind, func(t *testing.T) {
+			a := &Account{ID: 11, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive,
+				Credentials: map[string]any{"api_key": "mock-key", "base_url": "http://chat.example/v1"},
+				Extra:       map[string]any{openai_compat.ExtraKeyResponsesSupported: false},
+			}
+			answer := "<svg></svg>"
+			if kind == "candy" {
+				answer = "21"
+			}
+			svc, upstream := adaptiveCNAccountTestService(a, &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+				Body:       io.NopCloser(strings.NewReader("data: {\"choices\":[{\"delta\":{\"content\":\"" + answer + "\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")),
+			})
+			result, err := svc.RunPelicanBackground(context.Background(), a.ID, "gpt-6-astra", &PelicanTestConfig{QuestionKind: kind, Prompt: "original question"})
+			require.NoError(t, err)
+			require.Equal(t, "success", result.Status, result.ErrorMessage)
+			require.Equal(t, answer, result.ResponseText)
+			require.NotEmpty(t, upstream.lastBody)
+		})
+	}
+}
+
 func TestPelicanGroupCostThroughBackgroundAccountTest(t *testing.T) {
 	a := &Account{ID: 11, Name: "test account", Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive,
 		Credentials: map[string]any{"api_key": "mock-key", "base_url": "http://chat.example/v1",

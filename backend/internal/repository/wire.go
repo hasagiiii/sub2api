@@ -105,8 +105,6 @@ var ProviderSet = wire.NewSet(
 	NewUsageCleanupRepository,
 	NewDashboardAggregationRepository,
 	NewSettingRepository,
-	NewCodexHarvestNodeRepository,
-	NewCodexHarvestFlowRepository,
 	NewScopedAdminKeyRepository,
 	NewOpsRepository,
 	NewOpsRuntimeLogBroadcaster,

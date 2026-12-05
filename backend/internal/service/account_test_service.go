@@ -175,8 +175,6 @@ type AccountTestService struct {
 
 	billingService *BillingService
 
-	stateProbeAccounts sync.Map
-
 	agentIdentityTaskMu sync.Mutex
 	agentIdentityWS     agentIdentityWSConnectionInvalidator
 	// grokWSDialer is optional; realtime account tests use the default OpenAI-style

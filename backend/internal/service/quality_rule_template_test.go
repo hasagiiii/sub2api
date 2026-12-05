@@ -175,17 +175,18 @@ func (r *fakeTemplateRepo) MarkSynced(_ context.Context, id int64, at time.Time)
 	return nil
 }
 
-func probeTemplate() *QualityRuleTemplate {
+func candyQualityTemplate() *QualityRuleTemplate {
 	return &QualityRuleTemplate{
 		AccountFilter:  QualityRuleAccountFilter{Group: " 7 ", Statuses: []string{"active", "active"}},
 		ModelID:        "gpt-5.4",
 		CronExpression: "*/30 * * * *",
 		Enabled:        true,
 		PelicanConfig: &PelicanTestConfig{
-			QuestionKind:    OpenAICodexStateProbeQuestionKind,
+			QuestionKind:    "candy",
+			Prompt:          "What is 1+1?",
 			ReasoningEffort: "medium",
 			ParallelCount:   1,
-			Quality:         &QualityPolicy{Action: "disable_scheduling", AutoRestore: true},
+			Quality:         &QualityPolicy{ExpectedAnswer: "2", Action: "disable_scheduling", AutoRestore: true},
 		},
 	}
 }
@@ -215,7 +216,7 @@ func TestProvideScheduledTestServiceWiresTemplateRepository(t *testing.T) {
 
 func TestQualityTemplateCoversMatchingAndLaterAccounts(t *testing.T) {
 	plans := newTemplatePlanRepo()
-	// Account 2 already has a quarantine rule; 3 is not an OpenAI OAuth account; 4 is a UI test account.
+	// Account 2 already has a quarantine rule; other matching account types are supported.
 	_, _ = plans.add(&ScheduledTestPlan{AccountID: 2, PelicanConfig: &PelicanTestConfig{Quality: &QualityPolicy{Action: "remove_groups"}}})
 	templates := newFakeTemplateRepo(plans,
 		openAIOAuthAccount(1), openAIOAuthAccount(2),
@@ -224,11 +225,11 @@ func TestQualityTemplateCoversMatchingAndLaterAccounts(t *testing.T) {
 	)
 	svc := newTemplateService(plans, templates)
 
-	template, created, err := svc.CreateQualityTemplate(context.Background(), probeTemplate())
+	template, created, err := svc.CreateQualityTemplate(context.Background(), candyQualityTemplate())
 	require.NoError(t, err)
-	require.Equal(t, 1, created)
+	require.Equal(t, 3, created)
 	require.Equal(t, QualityRuleAccountFilter{Group: "7", Statuses: []string{"active"}}, templates.filters[0])
-	require.Len(t, template.PlanIDs, 1)
+	require.Len(t, template.PlanIDs, 3)
 	require.NotNil(t, template.LastSyncedAt)
 	first := plansByAccount(plans)[1]
 	require.NotNil(t, first)
@@ -264,7 +265,7 @@ func TestQualityTemplateUpdatePropagatesAndPauseStopsFollowing(t *testing.T) {
 	plans := newTemplatePlanRepo()
 	templates := newFakeTemplateRepo(plans, openAIOAuthAccount(1), openAIOAuthAccount(2))
 	svc := newTemplateService(plans, templates)
-	template, created, err := svc.CreateQualityTemplate(context.Background(), probeTemplate())
+	template, created, err := svc.CreateQualityTemplate(context.Background(), candyQualityTemplate())
 	require.NoError(t, err)
 	require.Equal(t, 2, created)
 
@@ -305,7 +306,7 @@ func TestQualityTemplateSyncSkipsStaleTemplateVersion(t *testing.T) {
 	plans := newTemplatePlanRepo()
 	templates := newFakeTemplateRepo(plans)
 	svc := newTemplateService(plans, templates)
-	template, _, err := svc.CreateQualityTemplate(context.Background(), probeTemplate())
+	template, _, err := svc.CreateQualityTemplate(context.Background(), candyQualityTemplate())
 	require.NoError(t, err)
 	stale := *template
 	_, err = templates.Update(context.Background(), template)
@@ -322,7 +323,7 @@ func TestQualityTemplateDeleteKeepsOrRemovesRules(t *testing.T) {
 		plans := newTemplatePlanRepo()
 		templates := newFakeTemplateRepo(plans, openAIOAuthAccount(1), openAIOAuthAccount(2))
 		svc := newTemplateService(plans, templates)
-		template, _, err := svc.CreateQualityTemplate(context.Background(), probeTemplate())
+		template, _, err := svc.CreateQualityTemplate(context.Background(), candyQualityTemplate())
 		require.NoError(t, err)
 		deleted, err := svc.DeleteQualityTemplate(context.Background(), template.ID, deletePlans)
 		require.NoError(t, err)
@@ -346,9 +347,9 @@ func TestQualityTemplateValidation(t *testing.T) {
 		"bad cron":           func(t *QualityRuleTemplate) { t.CronExpression = "nope" },
 		"bad group":          func(t *QualityRuleTemplate) { t.AccountFilter.Group = "abc" },
 		"bad status":         func(t *QualityRuleTemplate) { t.AccountFilter.Statuses = []string{"deleted"} },
-		"probe parallel":     func(t *QualityRuleTemplate) { t.PelicanConfig.ParallelCount = 2 },
+		"invalid parallel":   func(t *QualityRuleTemplate) { t.PelicanConfig.ParallelCount = 100 },
 	} {
-		template := probeTemplate()
+		template := candyQualityTemplate()
 		change(template)
 		_, _, err := svc.CreateQualityTemplate(context.Background(), template)
 		require.Error(t, err, name)
@@ -356,7 +357,7 @@ func TestQualityTemplateValidation(t *testing.T) {
 	require.Empty(t, plans.plans)
 
 	unwired := NewScheduledTestService(plans, &pelicanResults{})
-	_, _, err := unwired.CreateQualityTemplate(context.Background(), probeTemplate())
+	_, _, err := unwired.CreateQualityTemplate(context.Background(), candyQualityTemplate())
 	require.Error(t, err)
 	added, err := unwired.SyncQualityTemplates(context.Background())
 	require.NoError(t, err)
