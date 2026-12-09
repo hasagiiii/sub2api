@@ -405,7 +405,8 @@ func TestPassthroughLifecycle_CyberTerminalEventsMarkBeforeAfterTurn(t *testing.
 			}
 			require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
 			select {
-			case <-serverErr:
+			case shutdownErr := <-serverErr:
+				t.Logf("goroutine shutdown: %v", shutdownErr)
 			case <-time.After(3 * time.Second):
 				t.Fatal("cyber passthrough test did not exit")
 			}
@@ -454,7 +455,8 @@ func TestPassthroughLifecycle_NonCyberFailureKeepsAccountSideEffects(t *testing.
 	require.True(t, svc.isOpenAIAccountRuntimeBlocked(account))
 	require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
 	select {
-	case <-serverErr:
+	case shutdownErr := <-serverErr:
+		t.Logf("goroutine shutdown: %v", shutdownErr)
 	case <-time.After(3 * time.Second):
 		t.Fatal("non-cyber passthrough test did not exit")
 	}
@@ -484,7 +486,8 @@ func TestPassthroughLifecycle_CyberSkipsFailureAccountSideEffects(t *testing.T) 
 
 	require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
 	select {
-	case <-serverErr:
+	case shutdownErr := <-serverErr:
+		t.Logf("goroutine shutdown: %v", shutdownErr)
 	case <-time.After(3 * time.Second):
 		t.Fatal("cyber side-effect test did not exit")
 	}
@@ -517,7 +520,8 @@ func TestPassthroughLifecycle_CloseReasonTruncationPreservesUTF8(t *testing.T) {
 	require.Equal(t, strings.Repeat("a", 119), closeErr.Reason)
 
 	select {
-	case <-serverErr:
+	case shutdownErr := <-serverErr:
+		t.Logf("goroutine shutdown: %v", shutdownErr)
 	case <-time.After(3 * time.Second):
 		t.Fatal("passthrough close reason test did not exit")
 	}
@@ -583,7 +587,8 @@ func TestPassthroughLifecycle_ResponsesLiteFirstFramePinsParallelToolCalls(t *te
 	require.Equal(t, "response.completed", gjson.GetBytes(event, "type").String())
 	require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
 	select {
-	case <-serverErr:
+	case shutdownErr := <-serverErr:
+		t.Logf("goroutine shutdown: %v", shutdownErr)
 	case <-time.After(3 * time.Second):
 		t.Fatal("Lite 首帧测试等待 passthrough 退出超时")
 	}
@@ -647,7 +652,8 @@ func TestPassthroughLifecycle_LeaseLossSendsRetryClose(t *testing.T) {
 	require.Equal(t, coderws.StatusTryAgainLater, closeErr.Code)
 	require.Equal(t, "websocket ingress capacity lease lost; please reconnect", closeErr.Reason)
 	select {
-	case <-serverErr:
+	case shutdownErr := <-serverErr:
+		t.Logf("goroutine shutdown: %v", shutdownErr)
 	case <-time.After(3 * time.Second):
 		t.Fatal("passthrough lease-loss reader did not exit")
 	}
@@ -673,7 +679,8 @@ func TestPassthroughLifecycle_CompletedTurnStartsInterTurnIdle(t *testing.T) {
 	require.Equal(t, coderws.StatusNormalClosure, closeErr.Code)
 	require.Equal(t, "websocket idle timeout", closeErr.Reason)
 	select {
-	case <-serverErr:
+	case shutdownErr := <-serverErr:
+		t.Logf("goroutine shutdown: %v", shutdownErr)
 	case <-time.After(3 * time.Second):
 		t.Fatal("passthrough idle reader did not exit")
 	}
@@ -735,7 +742,8 @@ func TestPassthroughLifecycle_PreambleAllowsPromptClientCancel(t *testing.T) {
 
 	require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
 	select {
-	case <-serverErr:
+	case shutdownErr := <-serverErr:
+		t.Logf("goroutine shutdown: %v", shutdownErr)
 	case <-time.After(3 * time.Second):
 		t.Fatal("passthrough cancel test did not exit")
 	}
@@ -814,7 +822,8 @@ func TestPassthroughLifecycle_ActiveTurnActivityRefreshesReadTimeout(t *testing.
 	}
 	require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
 	select {
-	case <-serverErr:
+	case shutdownErr := <-serverErr:
+		t.Logf("goroutine shutdown: %v", shutdownErr)
 	case <-time.After(3 * time.Second):
 		t.Fatal("passthrough active-turn refresh test did not exit")
 	}
@@ -956,4 +965,36 @@ func TestPassthroughLifecycle_SecondTurnTimeoutIsNotFailoverSafe(t *testing.T) {
 	case <-time.After(2500 * time.Millisecond):
 		t.Fatal("second turn first semantic output was left unbounded")
 	}
+}
+
+func TestPassthroughLifecycle_CapacityShedSanitizesErrorCodeAndStripsRetryAfter(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	controlCtx, cancelControl := context.WithCancelCause(context.Background())
+	defer cancelControl(context.Canceled)
+	upstream := newStagedPassthroughConn()
+	upstream.Send(`{"type":"response.created","response":{"id":"resp_overload","model":"gpt-5.1"}}`)
+	upstream.Send(`{"type":"error","error":{"code":"server_is_overloaded","headers":{"retry-after":"326","retry-after-ms":"326000"},"message":"Our servers are currently overloaded. Please try again later.","type":"service_unavailable_error"},"sequence_number":3}`)
+	upstream.Send(`{"type":"response.failed","response":{"id":"resp_overload","model":"gpt-5.1","status":"failed","error":{"code":"server_is_overloaded","headers":{"retry-after":"326","retry-after-ms":"326000"},"message":"Our servers are currently overloaded. Please try again later."}},"sequence_number":4}`)
+	server, _ := startPassthroughLifecycleServer(t, controlCtx, newPassthroughLifecycleService(passthroughLifecycleConfig(), upstream), passthroughLifecycleAccount())
+	defer server.Close()
+	clientConn := dialPassthroughLifecycleClient(t, server)
+	defer func() { _ = clientConn.CloseNow() }()
+
+	created, err := readPassthroughLifecycleFrame(t, clientConn, 3*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "response.created", gjson.GetBytes(created, "type").String())
+
+	errFrame, err := readPassthroughLifecycleFrame(t, clientConn, 3*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "error", gjson.GetBytes(errFrame, "type").String())
+	require.Equal(t, "server_error", gjson.GetBytes(errFrame, "error.code").String())
+	require.False(t, gjson.GetBytes(errFrame, "error.headers").Exists())
+	require.NotContains(t, string(errFrame), "retry-after")
+
+	failedFrame, err := readPassthroughLifecycleFrame(t, clientConn, 3*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "response.failed", gjson.GetBytes(failedFrame, "type").String())
+	require.Equal(t, "server_error", gjson.GetBytes(failedFrame, "response.error.code").String())
+	require.False(t, gjson.GetBytes(failedFrame, "response.error.headers").Exists())
+	require.NotContains(t, string(failedFrame), "retry-after")
 }

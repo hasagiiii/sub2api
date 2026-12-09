@@ -140,7 +140,7 @@ func TestGatewayServiceRecordUsage_KiroUnknownPricingFallsBackToConservativeCost
 	}, 1.1)
 	require.NoError(t, err)
 
-	err = svc.RecordUsage(context.Background(), &RecordUsageInput{
+	input := &RecordUsageInput{
 		Result: &ForwardResult{
 			RequestID: "gateway_kiro_auto_fallback_cost",
 			Usage: ClaudeUsage{
@@ -154,7 +154,9 @@ func TestGatewayServiceRecordUsage_KiroUnknownPricingFallsBackToConservativeCost
 		APIKey:  &APIKey{ID: 601, Quota: 100},
 		User:    &User{ID: 701},
 		Account: &Account{ID: 801, Platform: PlatformKiro},
-	})
+	}
+	require.InDelta(t, expectedCost.ActualCost, svc.QuoteUsageCost(context.Background(), input), 1e-12)
+	err = svc.RecordUsage(context.Background(), input)
 
 	require.NoError(t, err)
 	require.NotNil(t, usageRepo.lastLog)

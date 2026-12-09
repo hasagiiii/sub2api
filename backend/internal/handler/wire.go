@@ -179,6 +179,7 @@ func ProvideGatewayHandler(
 	billingContextResolver *service.BillingContextResolver,
 	costCenter *service.CostCenterService,
 	geminiCachedContentService *service.GeminiCachedContentService,
+	openAIHandler *OpenAIGatewayHandler,
 ) *GatewayHandler {
 	gatewayService.SetBillingContextResolver(billingContextResolver)
 	openAIGatewayService.SetBillingContextResolver(billingContextResolver)
@@ -190,6 +191,7 @@ func ProvideGatewayHandler(
 		errorPassthroughService, contentModerationService, userMsgQueueService, cfg, settingService)
 	h.securityAuditCoordinator = coordinator
 	h.geminiCachedContentService = geminiCachedContentService
+	h.openAIHandler = openAIHandler
 	return h
 }
 

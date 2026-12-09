@@ -120,7 +120,8 @@ func TestClaudeClientCancelWriteOrFlushPreservesCurrentUsage(t *testing.T) {
 			require.Equal(t, 7, result.usage.CacheReadInputTokens)
 			require.Equal(t, 2, result.usage.OutputTokens)
 			select {
-			case <-producer:
+			case shutdownErr := <-producer:
+				t.Logf("goroutine shutdown: %v", shutdownErr)
 			case <-time.After(time.Second):
 				t.Fatal("upstream reader remained open")
 			}

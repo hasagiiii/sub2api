@@ -52,6 +52,8 @@ var platformList = []PlatformSpec{
 	{ID: PlatformTypeSafe, DisplayName: "TypeSafe / Jev", Gateway: PlatformGatewayAnthropic, LiteLLMProvider: "typesafe"},
 	{ID: PlatformCommandCode, DisplayName: "Command Code", Gateway: PlatformGatewayOpenAI},
 	{ID: PlatformCline, DisplayName: "Cline", Gateway: PlatformGatewayOpenAI},
+	// Ollama Cloud 定价目录没有 ollama 条目，LiteLLMProvider 留空（不支持从定价目录同步模型）。
+	{ID: PlatformOllamaCloud, DisplayName: "Ollama Cloud", Gateway: PlatformGatewayOpenAI},
 	// fork 扩展平台：文本请求默认由 GatewayService 处理，图片 / 视频走各自的媒体网关。
 	{ID: PlatformKiro, DisplayName: "Kiro", Gateway: PlatformGatewayAnthropic, Extension: true},
 	{ID: PlatformFal, DisplayName: "fal", Gateway: PlatformGatewayAnthropic, Extension: true},
