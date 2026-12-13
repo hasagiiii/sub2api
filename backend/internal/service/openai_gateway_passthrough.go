@@ -262,6 +262,15 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	if policyModel == "" {
 		policyModel = reqModel
 	}
+	if cappedBody, changed, ceilingErr := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, policyModel, body); ceilingErr != nil {
+		if IsReasoningEffortPolicyDenied(ceilingErr) {
+			writeOpenAIReasoningEffortPolicyDeniedResponse(c, ceilingErr)
+		}
+		return nil, ceilingErr
+	} else if changed {
+		body = cappedBody
+		reasoningEffort = extractOpenAIReasoningEffortFromBody(body, policyModel, reqModel)
+	}
 	updatedBody, policyErr := s.applyOpenAIFastPolicyToBody(ctx, account, policyModel, body)
 	if policyErr != nil {
 		var blocked *OpenAIFastBlockedError
@@ -494,9 +503,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			var result *openaiStreamingResultPassthrough
 			var handleErr error
 			if imageIntent && s.shouldBufferOpenAIImagesForUpscale(ctx, imageGroup, imageInputSize) {
-				result, handleErr = s.handleStreamingResponsePassthroughBufferedForImageUpscale(ctx, resp, c, account, startTime, reqModel, upstreamPassthroughModel, imageGroup, imageInputSize)
+				result, handleErr = s.handleStreamingResponsePassthroughBufferedForImageUpscale(ctx, resp, c, account, startTime, reqModel, actualModel, imageGroup, imageInputSize)
 			} else {
-				result, handleErr = s.handleStreamingResponsePassthroughWithImage(ctx, resp, c, account, startTime, reqModel, upstreamPassthroughModel, imageBillingModel, effort)
+				result, handleErr = s.handleStreamingResponsePassthroughWithImage(ctx, resp, c, account, startTime, reqModel, actualModel, imageBillingModel, effort)
 			}
 
 			if handleErr != nil {
@@ -547,7 +556,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			imageOutputBase64s = result.imageOutputBase64s
 			imageOutputURLs = result.imageOutputURLs
 		} else {
-			result, handleErr := s.handleNonStreamingResponsePassthrough(ctx, resp, c, account, reqModel, upstreamPassthroughModel, imageGroup, imageInputSize)
+			result, handleErr := s.handleNonStreamingResponsePassthrough(ctx, resp, c, account, reqModel, actualModel, imageGroup, imageInputSize)
 			if handleErr != nil {
 				if retryBody, fallbackModel, retry := s.applyOpenAIPassthroughCompactFallbackFromSignal(
 					c, account, requestedModel, body, handleErr, compactModelFallbackRetried, resp,

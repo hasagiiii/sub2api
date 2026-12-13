@@ -144,7 +144,7 @@ jobs:
 
       - name: Verify Go version
         run: |
-          go version | grep -q 'go1.27.4'
+          go version | grep -q 'go1.27.5'
 
       # Docker images only target the runner's native linux/amd64 architecture.
       - name: Set up Docker Buildx
