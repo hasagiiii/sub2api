@@ -176,6 +176,7 @@
   <UsageCleanupDialog
     v-if="!props.observerMode"
     :show="cleanupDialogVisible"
+    :model-options="modelNameOptions"
     :filters="filters"
     :start-date="startDate"
     :end-date="endDate"

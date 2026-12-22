@@ -96,6 +96,7 @@ type APIKeyAuthGroupSnapshot struct {
 	ImagePrice1K                    *float64                      `json:"image_price_1k,omitempty"`
 	ImagePrice2K                    *float64                      `json:"image_price_2k,omitempty"`
 	ImagePrice4K                    *float64                      `json:"image_price_4k,omitempty"`
+	ImagePrice8K                    *float64                      `json:"image_price_8k,omitempty"`
 	ImageInputPricePerImage         *float64                      `json:"image_input_price_per_image,omitempty"`
 	ImageResolution1K               string                        `json:"image_resolution_1k,omitempty"`
 	ImageResolution2K               string                        `json:"image_resolution_2k,omitempty"`

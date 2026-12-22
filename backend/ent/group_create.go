@@ -510,6 +510,20 @@ func (_c *GroupCreate) SetNillableImageUpscaleOnRsp(v *bool) *GroupCreate {
 	return _c
 }
 
+// SetImagePrice8k sets the "image_price_8k" field.
+func (_c *GroupCreate) SetImagePrice8k(v float64) *GroupCreate {
+	_c.mutation.SetImagePrice8k(v)
+	return _c
+}
+
+// SetNillableImagePrice8k sets the "image_price_8k" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableImagePrice8k(v *float64) *GroupCreate {
+	if v != nil {
+		_c.SetImagePrice8k(*v)
+	}
+	return _c
+}
+
 // SetBatchImageDiscountMultiplier sets the "batch_image_discount_multiplier" field.
 func (_c *GroupCreate) SetBatchImageDiscountMultiplier(v float64) *GroupCreate {
 	_c.mutation.SetBatchImageDiscountMultiplier(v)
@@ -1936,6 +1950,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 		_spec.SetField(group.FieldImageUpscaleOnRsp, field.TypeBool, value)
 		_node.ImageUpscaleOnRsp = value
 	}
+	if value, ok := _c.mutation.ImagePrice8k(); ok {
+		_spec.SetField(group.FieldImagePrice8k, field.TypeFloat64, value)
+		_node.ImagePrice8k = &value
+	}
 	if value, ok := _c.mutation.BatchImageDiscountMultiplier(); ok {
 		_spec.SetField(group.FieldBatchImageDiscountMultiplier, field.TypeFloat64, value)
 		_node.BatchImageDiscountMultiplier = value
@@ -2811,6 +2829,30 @@ func (u *GroupUpsert) SetImageUpscaleOnRsp(v bool) *GroupUpsert {
 // UpdateImageUpscaleOnRsp sets the "image_upscale_on_rsp" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateImageUpscaleOnRsp() *GroupUpsert {
 	u.SetExcluded(group.FieldImageUpscaleOnRsp)
+	return u
+}
+
+// SetImagePrice8k sets the "image_price_8k" field.
+func (u *GroupUpsert) SetImagePrice8k(v float64) *GroupUpsert {
+	u.Set(group.FieldImagePrice8k, v)
+	return u
+}
+
+// UpdateImagePrice8k sets the "image_price_8k" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateImagePrice8k() *GroupUpsert {
+	u.SetExcluded(group.FieldImagePrice8k)
+	return u
+}
+
+// AddImagePrice8k adds v to the "image_price_8k" field.
+func (u *GroupUpsert) AddImagePrice8k(v float64) *GroupUpsert {
+	u.Add(group.FieldImagePrice8k, v)
+	return u
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (u *GroupUpsert) ClearImagePrice8k() *GroupUpsert {
+	u.SetNull(group.FieldImagePrice8k)
 	return u
 }
 
@@ -4238,6 +4280,34 @@ func (u *GroupUpsertOne) SetImageUpscaleOnRsp(v bool) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateImageUpscaleOnRsp() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateImageUpscaleOnRsp()
+	})
+}
+
+// SetImagePrice8k sets the "image_price_8k" field.
+func (u *GroupUpsertOne) SetImagePrice8k(v float64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetImagePrice8k(v)
+	})
+}
+
+// AddImagePrice8k adds v to the "image_price_8k" field.
+func (u *GroupUpsertOne) AddImagePrice8k(v float64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddImagePrice8k(v)
+	})
+}
+
+// UpdateImagePrice8k sets the "image_price_8k" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateImagePrice8k() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateImagePrice8k()
+	})
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (u *GroupUpsertOne) ClearImagePrice8k() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.ClearImagePrice8k()
 	})
 }
 
@@ -5957,6 +6027,34 @@ func (u *GroupUpsertBulk) SetImageUpscaleOnRsp(v bool) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateImageUpscaleOnRsp() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateImageUpscaleOnRsp()
+	})
+}
+
+// SetImagePrice8k sets the "image_price_8k" field.
+func (u *GroupUpsertBulk) SetImagePrice8k(v float64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetImagePrice8k(v)
+	})
+}
+
+// AddImagePrice8k adds v to the "image_price_8k" field.
+func (u *GroupUpsertBulk) AddImagePrice8k(v float64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddImagePrice8k(v)
+	})
+}
+
+// UpdateImagePrice8k sets the "image_price_8k" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateImagePrice8k() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateImagePrice8k()
+	})
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (u *GroupUpsertBulk) ClearImagePrice8k() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.ClearImagePrice8k()
 	})
 }
 

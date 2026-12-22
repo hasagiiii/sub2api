@@ -678,6 +678,7 @@ export interface Group {
   image_price_1k: number | null
   image_price_2k: number | null
   image_price_4k: number | null
+  image_price_8k: number | null
   image_input_price_per_image?: number | null
   image_resolution_1k: string
   image_resolution_2k: string
@@ -972,6 +973,7 @@ export interface CreateGroupRequest {
   image_price_1k?: number | null
   image_price_2k?: number | null
   image_price_4k?: number | null
+  image_price_8k?: number | null
   image_input_price_per_image?: number | null
   image_resolution_1k?: string
   image_resolution_2k?: string
@@ -1055,6 +1057,7 @@ export interface UpdateGroupRequest {
   image_price_1k?: number | null
   image_price_2k?: number | null
   image_price_4k?: number | null
+  image_price_8k?: number | null
   image_resolution_1k?: string
   image_resolution_2k?: string
   image_resolution_4k?: string
@@ -2564,28 +2567,25 @@ export interface UserSubscriptionGroupUsage {
   monthly_usage_usd: number
 }
 
+export interface UsageWindowProgress {
+  limit_usd: number
+  used_usd: number
+  remaining_usd: number
+  percentage: number
+  window_start: string
+  resets_at: string
+  resets_in_seconds: number
+}
+
 export interface SubscriptionProgress {
-  subscription_id: number
-  daily: {
-    used: number
-    limit: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  weekly: {
-    used: number
-    limit: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  monthly: {
-    used: number
-    limit: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  expires_at: string | null
-  days_remaining: number | null
+  id: number
+  group_name: string
+  expires_at: string
+  expires_in_days: number
+  // Inactive and reset windows are omitted from the response.
+  daily?: UsageWindowProgress
+  weekly?: UsageWindowProgress
+  monthly?: UsageWindowProgress
 }
 
 /**

@@ -151,6 +151,7 @@ type Group struct {
 	ImageResolution1K  string   `json:"image_resolution_1k"`
 	ImageResolution2K  string   `json:"image_resolution_2k"`
 	ImageResolution4K  string   `json:"image_resolution_4k"`
+	ImagePrice8K       *float64 `json:"image_price_8k"`
 	VideoPrice480P     *float64 `json:"video_price_480p"`
 	VideoPrice720P     *float64 `json:"video_price_720p"`
 	VideoPrice1080P    *float64 `json:"video_price_1080p"`

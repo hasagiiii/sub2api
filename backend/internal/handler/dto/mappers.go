@@ -234,6 +234,7 @@ func groupFromServiceBase(g *service.Group) Group {
 		ImagePreferFal:                  g.ImagePreferFal,
 		ImageDecodeSizeOnRsp:            g.ImageDecodeSizeOnRsp,
 		ImageUpscaleOnRsp:               g.ImageUpscaleOnRsp,
+		ImagePrice8K:                    g.ImagePrice8K,
 		VideoPrice480P:                  g.VideoPrice480P,
 		VideoPrice720P:                  g.VideoPrice720P,
 		VideoPrice1080P:                 g.VideoPrice1080P,

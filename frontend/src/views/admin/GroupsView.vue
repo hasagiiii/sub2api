@@ -1051,7 +1051,7 @@
               <p class="mb-2 text-xs text-gray-500 dark:text-gray-400">
                 {{ t("admin.groups.imagePricing.fallbackHint") }}
               </p>
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <div>
                   <label class="input-label">1K ($)</label>
                   <input
@@ -1083,6 +1083,17 @@
                     min="0"
                     class="input"
                     :placeholder="getImagePricePlaceholder(createForm.platform, 'image_price_4k')"
+                  />
+                </div>
+                <div>
+                  <label class="input-label">8K ($)</label>
+                  <input
+                    v-model.number="createForm.image_price_8k"
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    class="input"
+                    :placeholder="getImagePricePlaceholder(createForm.platform, 'image_price_8k')"
                   />
                 </div>
                 <div>
@@ -1173,7 +1184,7 @@
             <div class="mb-1 font-medium">
               {{ t(imagePricingI18nKey(createForm.platform, "finalPricePreview")) }}
             </div>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div
                 v-for="item in createImageFinalPricePreview"
                 :key="item.label"
@@ -2854,7 +2865,7 @@
               <p class="mb-2 text-xs text-gray-500 dark:text-gray-400">
                 {{ t("admin.groups.imagePricing.fallbackHint") }}
               </p>
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <div>
                   <label class="input-label">1K ($)</label>
                   <input
@@ -2886,6 +2897,17 @@
                     min="0"
                     class="input"
                     :placeholder="getImagePricePlaceholder(editForm.platform, 'image_price_4k')"
+                  />
+                </div>
+                <div>
+                  <label class="input-label">8K ($)</label>
+                  <input
+                    v-model.number="editForm.image_price_8k"
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    class="input"
+                    :placeholder="getImagePricePlaceholder(editForm.platform, 'image_price_8k')"
                   />
                 </div>
                 <div>
@@ -2976,7 +2998,7 @@
             <div class="mb-1 font-medium">
               {{ t(imagePricingI18nKey(editForm.platform, "finalPricePreview")) }}
             </div>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div
                 v-for="item in editImageFinalPricePreview"
                 :key="item.label"
@@ -5338,6 +5360,7 @@ const createForm = reactive({
   image_price_1k: null as number | null,
   image_price_2k: null as number | null,
   image_price_4k: null as number | null,
+  image_price_8k: null as number | null,
   image_input_price_per_image: null as number | null,
   image_resolution_1k: "1024x1024",
   image_resolution_2k: "2048x2048",
@@ -5749,6 +5772,7 @@ const editForm = reactive({
   image_price_1k: null as number | null,
   image_price_2k: null as number | null,
   image_price_4k: null as number | null,
+  image_price_8k: null as number | null,
   image_input_price_per_image: null as number | null,
   image_resolution_1k: "1024x1024",
   image_resolution_2k: "2048x2048",
@@ -5833,6 +5857,7 @@ type ImagePricingFormState = {
   image_price_1k: number | string | null;
   image_price_2k: number | string | null;
   image_price_4k: number | string | null;
+  image_price_8k: number | string | null;
   image_input_price_per_image: number | string | null;
   peak_rate_enabled: boolean;
   peak_start: string;
@@ -5851,9 +5876,10 @@ type VideoPricingFormState = {
 };
 
 const imagePricingTiers = [
-  { key: "image_price_1k", label: "1K" },
-  { key: "image_price_2k", label: "2K" },
-  { key: "image_price_4k", label: "4K" },
+  { key: "image_price_1k", label: "1K", optional: false },
+  { key: "image_price_2k", label: "2K", optional: false },
+  { key: "image_price_4k", label: "4K", optional: false },
+  { key: "image_price_8k", label: "8K", optional: true },
 ] as const;
 
 const videoPricingTiers = [
@@ -5905,16 +5931,21 @@ const buildImageFinalPricePreview = (form: ImagePricingFormState) => {
     ? normalizePreviewNumber(form.image_rate_multiplier, 1)
     : normalizePreviewNumber(form.rate_multiplier, 1);
   const multiplier = imageMultiplier;
-  return imagePricingTiers.map((tier) => {
+  return imagePricingTiers.flatMap((tier) => {
     const basePrice =
       parsePreviewPrice(form[tier.key]) ??
       getDefaultImagePreviewPrice(form.platform, tier.key);
-    return {
-      label: tier.label,
-      value: basePrice !== null
-        ? formatImagePricePreview(basePrice * multiplier)
-        : t("admin.groups.imagePricing.notConfigured"),
-    };
+    if (tier.optional && basePrice === null) {
+      return [];
+    }
+    return [
+      {
+        label: tier.label,
+        value: basePrice !== null
+          ? formatImagePricePreview(basePrice * multiplier)
+          : t("admin.groups.imagePricing.notConfigured"),
+      },
+    ];
   });
 };
 
@@ -6240,6 +6271,7 @@ const closeCreateModal = () => {
   createForm.image_price_1k = null;
   createForm.image_price_2k = null;
   createForm.image_price_4k = null;
+  createForm.image_price_8k = null;
   createForm.image_input_price_per_image = null;
   createForm.image_resolution_1k = "1024x1024";
   createForm.image_resolution_2k = "2048x2048";
@@ -6513,6 +6545,7 @@ const handleCreateGroup = async () => {
     requestData.image_price_1k = emptyToNull(requestData.image_price_1k);
     requestData.image_price_2k = emptyToNull(requestData.image_price_2k);
     requestData.image_price_4k = emptyToNull(requestData.image_price_4k);
+    requestData.image_price_8k = emptyToNull(requestData.image_price_8k);
     requestData.video_price_480p = emptyToNull(requestData.video_price_480p);
     requestData.video_price_720p = emptyToNull(requestData.video_price_720p);
     requestData.video_price_1080p = emptyToNull(requestData.video_price_1080p);
@@ -6613,6 +6646,7 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.image_price_1k = group.image_price_1k;
   editForm.image_price_2k = group.image_price_2k;
   editForm.image_price_4k = group.image_price_4k;
+  editForm.image_price_8k = group.image_price_8k;
   editForm.image_input_price_per_image = group.image_input_price_per_image ?? null;
   editForm.image_resolution_1k = group.image_resolution_1k || "1024x1024";
   editForm.image_resolution_2k = group.image_resolution_2k || "2048x2048";
@@ -6943,6 +6977,7 @@ const handleUpdateGroup = async () => {
     payload.image_price_1k = emptyPriceToClear(payload.image_price_1k);
     payload.image_price_2k = emptyPriceToClear(payload.image_price_2k);
     payload.image_price_4k = emptyPriceToClear(payload.image_price_4k);
+    payload.image_price_8k = emptyPriceToClear(payload.image_price_8k);
     payload.video_price_480p = emptyPriceToClear(payload.video_price_480p);
     payload.video_price_720p = emptyPriceToClear(payload.video_price_720p);
     payload.video_price_1080p = emptyPriceToClear(payload.video_price_1080p);

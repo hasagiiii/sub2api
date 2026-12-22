@@ -222,6 +222,7 @@ type CreateGroupRequest struct {
 	ImageResolution1K               string                        `json:"image_resolution_1k"`
 	ImageResolution2K               string                        `json:"image_resolution_2k"`
 	ImageResolution4K               string                        `json:"image_resolution_4k"`
+	ImagePrice8K                    *float64                      `json:"image_price_8k"`
 	VideoPrice480P                  *float64                      `json:"video_price_480p"`
 	VideoPrice720P                  *float64                      `json:"video_price_720p"`
 	VideoPrice1080P                 *float64                      `json:"video_price_1080p"`
@@ -315,6 +316,7 @@ type UpdateGroupRequest struct {
 	ImageResolution1K               *string                       `json:"image_resolution_1k"`
 	ImageResolution2K               *string                       `json:"image_resolution_2k"`
 	ImageResolution4K               *string                       `json:"image_resolution_4k"`
+	ImagePrice8K                    *float64                      `json:"image_price_8k"`
 	VideoPrice480P                  *float64                      `json:"video_price_480p"`
 	VideoPrice720P                  *float64                      `json:"video_price_720p"`
 	VideoPrice1080P                 *float64                      `json:"video_price_1080p"`
@@ -750,6 +752,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		ImagePreferFal:                  req.ImagePreferFal,
 		ImageDecodeSizeOnRsp:            req.ImageDecodeSizeOnRsp,
 		ImageUpscaleOnRsp:               req.ImageUpscaleOnRsp,
+		ImagePrice8K:                    req.ImagePrice8K,
 		VideoPrice480P:                  req.VideoPrice480P,
 		VideoPrice720P:                  req.VideoPrice720P,
 		VideoPrice1080P:                 req.VideoPrice1080P,
@@ -913,6 +916,7 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		ImagePreferFal:                  req.ImagePreferFal,
 		ImageDecodeSizeOnRsp:            req.ImageDecodeSizeOnRsp,
 		ImageUpscaleOnRsp:               req.ImageUpscaleOnRsp,
+		ImagePrice8K:                    req.ImagePrice8K,
 		VideoPrice480P:                  req.VideoPrice480P,
 		VideoPrice720P:                  req.VideoPrice720P,
 		VideoPrice1080P:                 req.VideoPrice1080P,

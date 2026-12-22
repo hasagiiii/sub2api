@@ -89,7 +89,7 @@ describe('PricingEntryCard image tiers', () => {
     expect(formIntervalsToAPI(updated.intervals)[0].max_tokens).toBeNull()
   })
 
-  it('restores resolution templates and allows extra quality variants after all three tiers exist', async () => {
+  it('restores resolution templates including 8K and HD and allows extra quality variants after all standard tiers exist', async () => {
     const wrapper = mountCard()
     await button(wrapper, 'addTier').trigger('click')
     const seeded = await acceptUpdate(wrapper)
@@ -97,12 +97,14 @@ describe('PricingEntryCard image tiers', () => {
       ['1K', '1024x1024', 'low'],
       ['2K', '2048x2048', 'low'],
       ['4K', '4096x4096', 'low'],
+      ['8K', '8192x8192', 'low'],
+      ['HD', '', 'low'],
     ])
     expect(button(wrapper, 'addTier').attributes('disabled')).toBeUndefined()
     await button(wrapper, 'addTier').trigger('click')
     const added = await acceptUpdate(wrapper)
-    expect(added.intervals).toHaveLength(4)
-    expect(added.intervals.slice(0, 3)).toEqual(seeded.intervals)
+    expect(added.intervals).toHaveLength(6)
+    expect(added.intervals.slice(0, 5)).toEqual(seeded.intervals)
 
     const rows = wrapper.findAllComponents(IntervalRow)
     await input(rows[0], 'perRequestPrice').setValue('0.04')
@@ -111,7 +113,7 @@ describe('PricingEntryCard image tiers', () => {
       ['tierLabel', '1K'], ['resolutionThreshold', '1024x1024'],
       ['quality', 'high'], ['perRequestPrice', '0.08'],
     ]) {
-      await input(rows[3], field).setValue(value)
+      await input(rows[5], field).setValue(value)
       await acceptUpdate(wrapper)
     }
     const intervals = wrapper.props('entry').intervals
@@ -156,7 +158,7 @@ describe('PricingEntryCard image tiers', () => {
     await button(wrapper, 'addTier').trigger('click')
     await acceptUpdate(wrapper)
     expect(button(wrapper, 'addPixelTier').attributes('disabled')).toBeDefined()
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       await wrapper.getComponent(IntervalRow).get('button').trigger('click')
       await acceptUpdate(wrapper)
     }

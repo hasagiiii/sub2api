@@ -465,10 +465,14 @@ function addMediaTier() {
   if (props.entry.billing_mode === 'image' && hasPixelImageTiers.value) return
   const intervals = [...(props.entry.intervals || [])]
   if (props.entry.billing_mode === 'image' && intervals.length === 0) {
+    // 上游 v0.2.31 新增 8K / HD 默认档位；保留 fork 的分辨率阈值模板。
+    // HD 没有统一像素口径，分辨率留空由用户按实际模型填写。
     const templates: Array<[string, string]> = [
       ['1K', '1024x1024'],
       ['2K', '2048x2048'],
       ['4K', '4096x4096'],
+      ['8K', '8192x8192'],
+      ['HD', ''],
     ]
     for (const [tier_label, resolution] of templates) {
       intervals.push({

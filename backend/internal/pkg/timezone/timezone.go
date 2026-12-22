@@ -7,10 +7,7 @@ import (
 	"fmt"
 	"log"
 	"time"
-
-	// Embed the IANA timezone database so standalone binaries can resolve
-	// configured locations on platforms such as Windows without system tzdata.
-	_ "time/tzdata"
+	_ "time/tzdata" // 内置 IANA 时区回退库，确保在未安装 tzdata 的精简 Linux 发行版/容器中也能正常启动
 )
 
 var (

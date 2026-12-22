@@ -380,6 +380,7 @@ func TestAPIContracts(t *testing.T) {
 						"image_resolution_1k": "",
 						"image_resolution_2k": "",
 						"image_resolution_4k": "",
+						"image_price_8k": null,
 						"video_price_480p": null,
 						"video_price_720p": null,
 						"video_price_1080p": null,

@@ -169,6 +169,10 @@ func (s *gatewayModelsAccountRepoStub) ListModelAvailabilityCandidates(ctx conte
 }
 
 func newGatewayModelsHandlerForTest(repo service.AccountRepository, routeRepo ...service.CompositeModelRouteRepository) *GatewayHandler {
+	return newGatewayModelsHandlerWithChannel(repo, nil, routeRepo...)
+}
+
+func newGatewayModelsHandlerWithChannel(repo service.AccountRepository, channels *service.ChannelService, routeRepo ...service.CompositeModelRouteRepository) *GatewayHandler {
 	var resolver *service.CompositeRouteResolver
 	if len(routeRepo) > 0 {
 		resolver = service.NewCompositeRouteResolver(routeRepo[0])
@@ -200,7 +204,7 @@ func newGatewayModelsHandlerForTest(repo service.AccountRepository, routeRepo ..
 			nil,      // digestStore
 			nil,      // settingService
 			nil,      // tlsFPProfileService
-			nil,      // channelService
+			channels, // channelService
 			nil,      // resolver
 			resolver, // compositeResolver
 			nil,      // balanceNotifyService
@@ -349,7 +353,7 @@ func TestGatewayCodexModels_NonOpenAIGroupsUseMappedModels(t *testing.T) {
 			platform:   service.PlatformAnthropic,
 			model:      "anthropic/claude-sonnet-4-6",
 			efforts:    []string{"low", "medium", "high", "max"},
-			modalities: []string{"text"},
+			modalities: []string{"text", "image"},
 		},
 	}
 

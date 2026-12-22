@@ -127,9 +127,6 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 		return nil, fmt.Errorf("convert responses to chat completions: %w", err)
 	}
 
-	reasoningEffort := extractOpenAIReasoningEffortFromBody(body, upstreamModel, billingModel, originalModel)
-	// 国产模型默认 effort 补充：需要 mappedModel 判定，推迟到 billingModel 算出之后。
-	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, billingModel)
 	chatReq.Model = upstreamModel
 	if openai.GPT62ModelID(upstreamModel) != "" || openai.GPT63ModelID(upstreamModel) != "" {
 		chatReq.Temperature = nil
@@ -162,6 +159,10 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	// json_schema 经 chat 桥原样转成该字段，必须剔除；text / json_object 均可用，
 	// 保持原样。剔除后模型退回纯文本输出，Codex 不依赖结构化输出即可继续。
 	chatBody = stripDeepSeekUnsupportedChatResponseFormat(account, chatBody)
+	// Responses configuration_update items do not survive the Chat conversion.
+	// Read the serialized effort, retaining the original thinking hint for providers that use it.
+	reasoningEffort := extractOpenAIReasoningEffortFromBody(chatBody, upstreamModel, billingModel, originalModel)
+	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, billingModel)
 	// Keep the final outbound tier for usage-time reconciliation. A policy
 	// filter that removes the field therefore leaves this nil.
 	serviceTier := extractOpenAIServiceTierFromBody(chatBody)
@@ -575,6 +576,40 @@ func stripDeepSeekUnsupportedChatResponseFormat(account *Account, chatBody []byt
 	return updated
 }
 
+// deepSeekChatTemperatureMax 是 DeepSeek 系上游 temperature 的出站钳制上限。
+// DeepSeek 官方 API 接受 [0, 2]，但百炼（dashscope）对 ≥ 2 的值回 400
+// "'temperature' must be Float"（文案误导，实为越界而非类型），负值同样被拒。
+// 钳到 1.99：与 2 的采样行为差异可忽略，换来百炼承载账号不再吃 400。
+const deepSeekChatTemperatureMax = 1.99
+
+// clampDeepSeekChatTemperature 把 temperature 钳进 DeepSeek 系上游接受的范围
+// [0, deepSeekChatTemperatureMax]。判定与 requiresDeepSeekChatReasoning 同源
+// （官方 DeepSeek API / platform=deepseek / OpenCode Zen 的 deepseek-* 模型），
+// 不命中的上游原样返回（字节不变）；temperature 缺省或非数字时同样不动。
+func clampDeepSeekChatTemperature(account *Account, body []byte) []byte {
+	if !requiresDeepSeekChatReasoning(account, body) {
+		return body
+	}
+	temperature := gjson.GetBytes(body, "temperature")
+	if temperature.Type != gjson.Number {
+		return body
+	}
+	value := temperature.Float()
+	clamped := value
+	if value < 0 {
+		clamped = 0
+	} else if value >= 2 {
+		clamped = deepSeekChatTemperatureMax
+	}
+	if clamped == value {
+		return body
+	}
+	if updated, err := sjson.SetBytes(body, "temperature", clamped); err == nil {
+		return updated
+	}
+	return body
+}
+
 // isDeepSeekSemanticsChatUpstream 报告出站 /chat/completions 请求是否打到
 // 不接受 response_format=json_schema 的 DeepSeek 语义上游。
 //
@@ -642,25 +677,29 @@ func requiresDeepSeekChatReasoning(account *Account, body []byte) bool {
 // 桥接会从 summary / 缓存回注真实明文；这里只填仍为空的缺口，不覆盖已有内容。
 // 判定见 requiresDeepSeekChatReasoning，不命中的上游原样返回（字节不变）。
 func ensureDeepSeekChatReasoningPlaceholders(account *Account, body []byte) []byte {
-	if !requiresDeepSeekChatReasoning(account, body) {
+	if len(body) == 0 || !requiresDeepSeekChatReasoning(account, body) || !gjson.ValidBytes(body) {
 		return body
 	}
-	messages := gjson.GetBytes(body, "messages")
+	messages := parseRawJSONView(body).Get("messages")
 	if !messages.IsArray() {
 		return body
 	}
 	var edits []jsonObjectStringFieldEdit
 	var indexes []int
-	for i, msg := range messages.Array() {
+	idx := 0
+	messages.ForEach(func(_, msg gjson.Result) bool {
+		i := idx
+		idx++
 		if strings.TrimSpace(msg.Get("role").String()) != "assistant" {
-			continue
+			return true
 		}
 		if msg.Get("reasoning_content").String() != "" {
-			continue
+			return true
 		}
 		edits = append(edits, jsonObjectStringFieldEdit{object: msg, value: deepSeekChatReasoningPlaceholderText})
 		indexes = append(indexes, i)
-	}
+		return true
+	})
 	if len(edits) == 0 {
 		return body
 	}

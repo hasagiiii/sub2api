@@ -516,22 +516,29 @@ func (r *ModelPricingResolver) GetRequestTierPriceWithQuality(resolved *Resolved
 
 // GetImageTierPrice validates dimensions against the configured 1K/2K/4K
 // thresholds, then returns the matching quality-specific or fallback price.
+// An explicitly configured 8K tier extends the ladder to 8K (default
+// 8192x8192); without one, dimensions above 4K are still rejected. HD is
+// label-only and is never matched from pixel dimensions.
 func (r *ModelPricingResolver) GetImageTierPrice(resolved *ResolvedPricing, dimensions ImageDimensions, quality string) (float64, string, error) {
 	if resolved == nil {
 		return 0, "", fmt.Errorf("image pricing is unavailable")
 	}
-	tierByLabel := make(map[string]ImagePricingTier, 3)
+	tierByLabel := make(map[string]ImagePricingTier, 4)
 	for _, interval := range resolved.RequestTiers {
-		label := imageTierLabel(interval.TierLabel)
-		if label == "" {
+		label := imageIntervalTierLabel(interval.TierLabel)
+		if label == "" || label == imageIntervalTierHD {
 			continue
 		}
 		if _, exists := tierByLabel[label]; !exists {
 			tierByLabel[label] = ImagePricingTier{Label: label, Resolution: interval.Resolution}
 		}
 	}
-	tiers := make([]ImagePricingTier, 0, 3)
-	for _, label := range []string{"1K", "2K", "4K"} {
+	labels := []string{"1K", "2K", "4K"}
+	if _, exists := tierByLabel[imageIntervalTier8K]; exists {
+		labels = append(labels, imageIntervalTier8K)
+	}
+	tiers := make([]ImagePricingTier, 0, len(labels))
+	for _, label := range labels {
 		if tier, exists := tierByLabel[label]; exists {
 			tiers = append(tiers, tier)
 		} else {

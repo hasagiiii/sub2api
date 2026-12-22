@@ -173,3 +173,68 @@ func (s *OpenAIGatewayService) FindCyberSessionBlockedForIdentity(ctx context.Co
 	}
 	return matched
 }
+
+// GatewayService uses the same explicit-identity v3 block table as the OpenAI
+// gateway. Missing identities and storage errors remain fail-open.
+func (s *GatewayService) cyberSessionBlockStore() CyberSessionBlockStore {
+	if s == nil || s.cache == nil {
+		return nil
+	}
+	store, ok := s.cache.(CyberSessionBlockStore)
+	if !ok {
+		return nil
+	}
+	return store
+}
+
+func (s *GatewayService) CyberSessionBlockRuntime(ctx context.Context) (bool, time.Duration) {
+	if s == nil || s.settingService == nil {
+		return false, time.Hour
+	}
+	return s.settingService.GetCyberSessionBlockRuntime(ctx)
+}
+
+func (s *GatewayService) CyberPolicyLogOnly(ctx context.Context, apiKey *APIKey) bool {
+	return s != nil && apiKey != nil && s.settingService != nil && s.settingService.IsCyberPolicyUserAllowlisted(ctx, apiKey.UserID)
+}
+
+func (s *GatewayService) MarkCyberSessionBlocked(ctx context.Context, scopeKey string, keys []string) {
+	if s == nil || len(keys) == 0 {
+		return
+	}
+	enabled, ttl := s.CyberSessionBlockRuntime(ctx)
+	if !enabled {
+		return
+	}
+	store := s.cyberSessionBlockStore()
+	if store == nil {
+		return
+	}
+	if err := store.SetCyberSessionBlocked(ctx, scopeKey, keys, ttl); err != nil {
+		logger.LegacyPrintf("service.gateway", "cyber session block write failed: err=%v", err)
+	}
+}
+
+func (s *GatewayService) FindCyberSessionBlockedForRequest(ctx context.Context, apiKeyID int64, c *gin.Context, body []byte, _ string, _ string) string {
+	return s.FindCyberSessionBlockedForIdentity(ctx, ResolveCyberSessionIdentity(apiKeyID, c, body))
+}
+
+func (s *GatewayService) FindCyberSessionBlockedForIdentity(ctx context.Context, identity CyberSessionIdentityResolution) string {
+	enabled, _ := s.CyberSessionBlockRuntime(ctx)
+	if !enabled {
+		return ""
+	}
+	if len(identity.LookupKeys) == 0 {
+		return ""
+	}
+	store := s.cyberSessionBlockStore()
+	if store == nil {
+		return ""
+	}
+	matched, err := store.FindCyberSessionBlocked(ctx, identity.LookupKeys)
+	if err != nil {
+		logger.LegacyPrintf("service.gateway", "cyber explicit session read failed: err=%v", err)
+		return ""
+	}
+	return matched
+}

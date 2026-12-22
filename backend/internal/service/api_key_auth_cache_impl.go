@@ -14,8 +14,10 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-// v32 combines enterprise routing and upstream forced Ultrafast billing.
-const apiKeyAuthSnapshotVersion = 32
+// v33 combines enterprise routing, upstream forced Ultrafast billing, and
+// upstream group image_price_8k snapshot fields (v29). It is bumped above both
+// branches so cached snapshots from either side are rebuilt.
+const apiKeyAuthSnapshotVersion = 33
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -428,6 +430,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			ImagePrice1K:                    apiKey.Group.ImagePrice1K,
 			ImagePrice2K:                    apiKey.Group.ImagePrice2K,
 			ImagePrice4K:                    apiKey.Group.ImagePrice4K,
+			ImagePrice8K:                    apiKey.Group.ImagePrice8K,
 			ImageInputPricePerImage:         apiKey.Group.ImageInputPricePerImage,
 			ImageResolution1K:               apiKey.Group.ImageResolution1K,
 			ImageResolution2K:               apiKey.Group.ImageResolution2K,
@@ -557,6 +560,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			ImagePrice1K:                    snapshot.Group.ImagePrice1K,
 			ImagePrice2K:                    snapshot.Group.ImagePrice2K,
 			ImagePrice4K:                    snapshot.Group.ImagePrice4K,
+			ImagePrice8K:                    snapshot.Group.ImagePrice8K,
 			ImageInputPricePerImage:         snapshot.Group.ImageInputPricePerImage,
 			ImageResolution1K:               snapshot.Group.ImageResolution1K,
 			ImageResolution2K:               snapshot.Group.ImageResolution2K,

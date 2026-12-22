@@ -88,6 +88,8 @@ const (
 	FieldImageDecodeSizeOnRsp = "image_decode_size_on_rsp"
 	// FieldImageUpscaleOnRsp holds the string denoting the image_upscale_on_rsp field in the database.
 	FieldImageUpscaleOnRsp = "image_upscale_on_rsp"
+	// FieldImagePrice8k holds the string denoting the image_price_8k field in the database.
+	FieldImagePrice8k = "image_price_8k"
 	// FieldBatchImageDiscountMultiplier holds the string denoting the batch_image_discount_multiplier field in the database.
 	FieldBatchImageDiscountMultiplier = "batch_image_discount_multiplier"
 	// FieldBatchImageHoldMultiplier holds the string denoting the batch_image_hold_multiplier field in the database.
@@ -293,6 +295,7 @@ var Columns = []string{
 	FieldImagePreferFal,
 	FieldImageDecodeSizeOnRsp,
 	FieldImageUpscaleOnRsp,
+	FieldImagePrice8k,
 	FieldBatchImageDiscountMultiplier,
 	FieldBatchImageHoldMultiplier,
 	FieldVideoRateIndependent,
@@ -701,6 +704,11 @@ func ByImageDecodeSizeOnRsp(opts ...sql.OrderTermOption) OrderOption {
 // ByImageUpscaleOnRsp orders the results by the image_upscale_on_rsp field.
 func ByImageUpscaleOnRsp(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldImageUpscaleOnRsp, opts...).ToFunc()
+}
+
+// ByImagePrice8k orders the results by the image_price_8k field.
+func ByImagePrice8k(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldImagePrice8k, opts...).ToFunc()
 }
 
 // ByBatchImageDiscountMultiplier orders the results by the batch_image_discount_multiplier field.

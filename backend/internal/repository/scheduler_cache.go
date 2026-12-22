@@ -1618,6 +1618,27 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 			metadata.Credentials["subscription_tier"] = tier
 		}
 	}
+	if override := account.CodexVideoReadBridgeOverride(); override != nil {
+		if metadata.Extra == nil {
+			metadata.Extra = make(map[string]any)
+		}
+		metadata.Extra[service.CodexVideoReadBridgeExtraKey] = *override
+	}
+	// OpenAI OAuth video_read 候选过滤在快照态只拿到本投影，并按
+	// SupportsOpenAIEndpointCapability 校验直连凭据。账号级显式开启桥接时保留原始
+	// chatgpt_account_id；继承渠道/全局开关的直连 OAuth 账号只投影无身份布尔标记，
+	// 由 SupportsOpenAIEndpointCapability 识别，避免把账号身份写进 sched:meta。
+	if account.Type == service.AccountTypeOAuth &&
+		account.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead) {
+		if metadata.Credentials == nil {
+			metadata.Credentials = make(map[string]any)
+		}
+		if override := account.CodexVideoReadBridgeOverride(); override != nil && *override {
+			metadata.Credentials["chatgpt_account_id"] = account.GetChatGPTAccountID()
+		} else {
+			metadata.Credentials[service.OpenAICodexVideoReadIdentityPresentCredentialKey] = true
+		}
+	}
 	return metadata
 }
 
@@ -1686,6 +1707,9 @@ func filterSchedulerCredentials(credentials map[string]any) map[string]any {
 	// Candidate-list admission evaluates the account override before hydrating
 	// the full account. Dropping it silently falls back to the platform threshold.
 	keys := []string{"model_mapping", "model_mapping_mode", "compact_model_mapping", "api_key", "project_id", "oauth_type", "plan_type", "account_scheduling_threshold",
+		// chatgpt_account_id 属于账号身份，通用投影始终剔除；video_read 调度门需要的
+		// 最小投影由 buildSchedulerMetadataAccount 按账号范围补回（显式账号级开启时
+		// 保留原值，继承渠道/全局开关时只投影无身份布尔标记），避免账号身份进入 sched:meta。
 		// OpenAI 端点能力集必须进投影：候选过滤按 SupportsOpenAIEndpointCapability 判
 		// capability_mismatch，而 Seedance 分支直接读该键、不走「未配置即放行」。
 		// 裁掉后 Seedance 账号在选号阶段必然被剔除，表现为 /v1/models 能列出模型、
@@ -1772,6 +1796,10 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"openai_oauth_passthrough",
 		// 透传账号显式开启按模型筛选后，候选过滤同样依赖本投影里的开关判定白名单。
 		"openai_passthrough_model_filter",
+		// OpenAI video_read 账号级桥接开关必须进投影：候选过滤按
+		// CodexVideoReadBridgeOverride 判断 OAuth 与 API Key 账号是否显式启用/禁用 video_read。
+		service.CodexVideoReadBridgeExtraKey,
+		service.CodexVideoReadBridgeLegacyExtraKey,
 		// 生图尺寸档位在候选过滤阶段按本投影判定，裁掉后受限账号会接到不允许的档位。
 		service.AccountExtraOpenAIImageSizeTiers,
 		// ollama_cloud 空 mapping 的出站白名单必须进投影：候选过滤的

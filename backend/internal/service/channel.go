@@ -390,7 +390,7 @@ func validateImagePricingIntervals(intervals []PricingInterval) error {
 	for _, interval := range intervals {
 		if isImagePixelPricingInterval(interval) {
 			pixelMode = true
-		} else if strings.TrimSpace(interval.Resolution) != "" || imageTierLabel(interval.TierLabel) != "" {
+		} else if strings.TrimSpace(interval.Resolution) != "" || imageIntervalTierLabel(interval.TierLabel) != "" {
 			resolutionMode = true
 		}
 	}
@@ -421,12 +421,12 @@ func validateImagePricingIntervals(intervals []PricingInterval) error {
 		}
 		return nil
 	}
-	byLabel := make(map[string]ImagePricingTier, 3)
+	byLabel := make(map[string]ImagePricingTier, 4)
 	seenCells := make(map[string]struct{}, len(intervals))
 	for _, interval := range intervals {
-		label := imageTierLabel(interval.TierLabel)
+		label := imageIntervalTierLabel(interval.TierLabel)
 		if label == "" {
-			return fmt.Errorf("image pricing tier must be one of 1K, 2K, or 4K")
+			return fmt.Errorf("image pricing tier must be one of 1K, 2K, 4K, 8K, or HD")
 		}
 		quality := strings.ToLower(strings.TrimSpace(interval.Quality))
 		if quality != "" && quality != ImageQualityLow && quality != ImageQualityMedium && quality != ImageQualityHigh {
@@ -437,6 +437,12 @@ func validateImagePricingIntervals(intervals []PricingInterval) error {
 			return fmt.Errorf("duplicate image pricing tier %s quality %q", label, quality)
 		}
 		seenCells[cellKey] = struct{}{}
+		if label == imageIntervalTierHD {
+			// HD has no fixed pixel definition. It is a label-only tier selected
+			// by an explicit HD request; any resolution metadata is ignored and
+			// it never participates in numeric resolution matching.
+			continue
+		}
 		resolution := strings.TrimSpace(interval.Resolution)
 		if resolution == "" {
 			resolution = defaultImageTierResolutions[label]
@@ -452,15 +458,21 @@ func validateImagePricingIntervals(intervals []PricingInterval) error {
 			byLabel[label] = ImagePricingTier{Label: label, Resolution: resolution}
 		}
 	}
-	tiers := make([]ImagePricingTier, 0, 3)
-	for _, label := range []string{"1K", "2K", "4K"} {
+	labels := []string{"1K", "2K", "4K"}
+	if _, exists := byLabel[imageIntervalTier8K]; exists {
+		labels = append(labels, imageIntervalTier8K)
+	}
+	tiers := make([]ImagePricingTier, 0, len(labels))
+	for _, label := range labels {
 		tier, exists := byLabel[label]
 		if !exists {
 			tier = ImagePricingTier{Label: label, Resolution: defaultImageTierResolutions[label]}
 		}
 		tiers = append(tiers, tier)
 	}
-	_, err := normalizeImagePricingTiers(tiers)
+	// 8K is validated as an explicit tier (default 8192x8192) only when
+	// configured; the default 1K/2K/4K ladder and its 4K upper bound stay intact.
+	_, err := normalizeExplicitImagePricingTiers(tiers)
 	return err
 }
 
