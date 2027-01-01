@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -50,6 +51,17 @@ func InheritCyberSessionIdentity(bound CyberSessionIdentityResolution) CyberSess
 // keys without exposing the raw client identity.
 func ResolveCyberSessionIdentity(apiKeyID int64, c *gin.Context, body []byte) CyberSessionIdentityResolution {
 	resolution := resolveOpenAIClientSessionIdentity(c, body)
+	// Generic gateway requests can also delegate the block lookup to the
+	// OpenAI handler. Resolve Claude Code IDs here so both paths agree.
+	if resolution.metadata.Status == OpenAIClientSessionIdentityMissing && c != nil && c.Request != nil {
+		if sessionID := ClaudeCodeSessionIDFromHeader(c); sessionID != "" {
+			resolution = resolvedOpenAIClientSessionIdentity("claude_session", sessionID, OpenAIClientSessionIdentitySourceHeader)
+		} else if rawUserID := strings.TrimSpace(openAIRequestPayloadView(body).Get("metadata.user_id").String()); rawUserID != "" {
+			if parsed := ParseMetadataUserID(rawUserID); parsed != nil && strings.TrimSpace(parsed.SessionID) != "" {
+				resolution = resolvedOpenAIClientSessionIdentity("claude_session", strings.TrimSpace(parsed.SessionID), OpenAIClientSessionIdentitySourceBody)
+			}
+		}
+	}
 	result := CyberSessionIdentityResolution{Metadata: resolution.metadata}
 	if apiKeyID <= 0 || resolution.metadata.Status != OpenAIClientSessionIdentityResolved {
 		return result
@@ -60,7 +72,7 @@ func ResolveCyberSessionIdentity(apiKeyID int64, c *gin.Context, body []byte) Cy
 }
 
 // CyberSessionExplicitBlockKey accepts explicit conversation-scoped headers or
-// client_metadata only. Cache/affinity hints and transcript similarity are not
+// structured session metadata. Cache/affinity hints and transcript similarity are not
 // session identities. API keys define the authenticated namespace; relays
 // sharing a key must supply a distinct thread/session ID for each downstream
 // conversation.
@@ -79,6 +91,9 @@ func cyberSessionExplicitBlockLookupKeysForIdentity(apiKeyID int64, identity ope
 		return nil
 	}
 	key := cyberSessionExplicitBlockKeyForIdentity(apiKeyID, identity)
+	if identity.kind == "claude_session" {
+		return []string{key}
+	}
 
 	// Read the former untyped v2 key until its configured TTL naturally
 	// expires. New writes use only v3 so thread and session namespaces cannot
@@ -172,4 +187,72 @@ func (s *OpenAIGatewayService) FindCyberSessionBlockedForIdentity(ctx context.Co
 		return ""
 	}
 	return matched
+}
+
+func (s *GatewayService) cyberSessionBlockStore() CyberSessionBlockStore {
+	if s == nil || s.cache == nil {
+		return nil
+	}
+	store, ok := s.cache.(CyberSessionBlockStore)
+	if !ok {
+		return nil
+	}
+	return store
+}
+
+// CyberSessionBlockRuntime returns (enabled, ttl) for Anthropic/generic gateway paths.
+func (s *GatewayService) CyberSessionBlockRuntime(ctx context.Context) (bool, time.Duration) {
+	if s == nil || s.settingService == nil {
+		return false, time.Hour
+	}
+	return s.settingService.GetCyberSessionBlockRuntime(ctx)
+}
+
+// CyberPolicyLogOnly reports whether the API key owner is on the cyber/safeguard allowlist.
+func (s *GatewayService) CyberPolicyLogOnly(ctx context.Context, apiKey *APIKey) bool {
+	return s != nil && apiKey != nil && s.settingService != nil && s.settingService.IsCyberPolicyUserAllowlisted(ctx, apiKey.UserID)
+}
+
+type CyberSessionBlock struct {
+	Keys []string
+}
+
+// MarkCyberSessionBlocked writes a blocked session entry from Anthropic/generic gateway paths.
+func (s *GatewayService) MarkCyberSessionBlocked(ctx context.Context, scopeKey string, keys []string) {
+	if s == nil || len(keys) == 0 {
+		return
+	}
+	enabled, ttl := s.CyberSessionBlockRuntime(ctx)
+	if !enabled {
+		return
+	}
+	store := s.cyberSessionBlockStore()
+	if store == nil {
+		return
+	}
+	if err := store.SetCyberSessionBlocked(ctx, scopeKey, keys, ttl); err != nil {
+		logger.LegacyPrintf("service.gateway", "cyber session block write failed: err=%v", err)
+	}
+}
+
+// FindCyberSessionBlockedForRequest checks whether the session is locally blocked on Anthropic/generic gateway paths.
+func (s *GatewayService) FindCyberSessionBlockedForRequest(ctx context.Context, apiKeyID int64, c *gin.Context, body []byte, _ string, _ string) string {
+	enabled, _ := s.CyberSessionBlockRuntime(ctx)
+	if !enabled {
+		return ""
+	}
+	store := s.cyberSessionBlockStore()
+	if store == nil {
+		return ""
+	}
+	keys := ResolveCyberSessionIdentity(apiKeyID, c, body).LookupKeys
+	if len(keys) == 0 {
+		return ""
+	}
+	key, err := store.FindCyberSessionBlocked(ctx, keys)
+	if err != nil {
+		logger.LegacyPrintf("service.gateway", "cyber explicit session read failed: err=%v", err)
+		return ""
+	}
+	return key
 }

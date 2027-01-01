@@ -483,7 +483,7 @@ function addMediaTier() {
     }
   } else {
     intervals.push({
-      min_tokens: 0, max_tokens: null, tier_label: '', resolution: '',
+      min_tokens: 0, max_tokens: null, tier_label: props.entry.billing_mode === 'image' ? (['1K', '2K', '4K', '8K', 'HD'][intervals.length] || '') : '', resolution: '',
       max_pixels: null, image_tier_type: 'standard',
       quality: props.entry.billing_mode === 'image' ? 'low' : '',
       input_price: null, output_price: null, cache_write_price: null,

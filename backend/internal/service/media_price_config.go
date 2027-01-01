@@ -30,6 +30,7 @@ func imagePriceConfigFromAPIKey(apiKey *APIKey) *ImagePriceConfig {
 		Price1K:       apiKey.Group.ImagePrice1K,
 		Price2K:       apiKey.Group.ImagePrice2K,
 		Price4K:       apiKey.Group.ImagePrice4K,
+		Price8K:       apiKey.Group.ImagePrice8K,
 		Resolution1K:  apiKey.Group.ImageResolution1K,
 		Resolution2K:  apiKey.Group.ImageResolution2K,
 		Resolution4K:  apiKey.Group.ImageResolution4K,

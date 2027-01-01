@@ -67,7 +67,7 @@ func (s *OpenAIQuotaService) queryOpenAIData(ctx context.Context, accountID int6
 	if err != nil {
 		return nil, infraerrors.New(http.StatusBadGateway, "OPENAI_QUOTA_CLIENT_ERROR", "failed to build upstream client")
 	}
-	agentIdentity := s.isAgentIdentityAccount(callCtx, accountID)
+	agentIdentity := s.quotaCredentialAccount(callCtx, accountID).IsOpenAIAgentIdentity()
 	for recovered := false; ; {
 		headers, expectedTaskID, err := s.buildCodexQuotaHeaders(callCtx, accountID, accessToken, chatGPTAccountID, fedRAMP)
 		if err != nil {

@@ -261,3 +261,28 @@ func TestAutomaticWindowPreservesExactMidnightManualAnchor(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, manualAnchor.Add(30*24*time.Hour), resetAt)
 }
+
+func TestGetSubscriptionProgressPreservesGroupUsageSnapshot(t *testing.T) {
+	now := time.Now()
+	previous := now.Add(-31 * 24 * time.Hour)
+	current := previous.Add(30 * 24 * time.Hour)
+	limit := 20.0
+	usage := SubscriptionGroupUsage{GroupID: 2, MonthlyWindowStart: &previous, MonthlyUsageUSD: 12}
+	sub := &UserSubscription{
+		ID:                 1,
+		GroupID:            2,
+		Group:              &Group{ID: 2, MonthlyLimitUSD: &limit},
+		StartsAt:           previous,
+		ExpiresAt:          now.Add(30 * 24 * time.Hour),
+		MonthlyWindowStart: &current,
+		GroupUsages:        map[int64]SubscriptionGroupUsage{2: usage},
+	}
+	svc := &SubscriptionService{userSubRepo: &adjustUsageRepoStub{sub: sub}}
+
+	progress, err := svc.GetSubscriptionProgress(context.Background(), sub.ID)
+
+	require.NoError(t, err)
+	require.NotNil(t, progress.Monthly)
+	require.Zero(t, progress.Monthly.UsedUSD)
+	require.Equal(t, usage, sub.GroupUsages[2], "progress must not reset the repository's group usage")
+}

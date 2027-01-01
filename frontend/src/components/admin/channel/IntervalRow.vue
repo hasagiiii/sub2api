@@ -80,7 +80,7 @@
         </label>
         <input :value="interval.tier_label" @input="emitTierLabel(($event.target as HTMLInputElement).value)"
           type="text" class="input mt-0.5 text-xs"
-          :placeholder="mode === 'image' ? '1K / 2K / 4K' : (mode === 'video' ? '480p / 720p / 1080p' : '')" />
+          :placeholder="mode === 'image' ? '1K / 2K / 4K / 8K' : (mode === 'video' ? '480p / 720p / 1080p' : '')" />
       </div>
       <div v-if="mode === 'image' && imageTierType === 'standard'" class="w-32">
         <label class="text-xs text-gray-400">{{ t('admin.channels.form.resolutionThreshold') }}</label>

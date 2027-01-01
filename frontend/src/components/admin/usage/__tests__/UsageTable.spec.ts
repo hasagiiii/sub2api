@@ -48,6 +48,9 @@ const messages: Record<string, string> = {
   'admin.usage.userDeletedBadge': 'Deleted',
   'admin.usage.account': 'Account',
   'usage.costDetails': 'Cost Breakdown',
+  'usage.cacheTtlOverriddenLabel': 'TTL Override',
+  'usage.cacheTtlOverridden5m': 'Billed as 5m',
+  'usage.cacheTtlOverridden1h': 'Billed as 1h',
   'admin.usage.inputCost': 'Input Cost',
   'admin.usage.outputCost': 'Output Cost',
   'admin.usage.cacheCreationCost': 'Cache Creation Cost',
@@ -226,6 +229,34 @@ describe('admin UsageTable tooltip', () => {
       expect(text).toContain('2,390')
       expect(text).not.toContain('5m')
       expect(text).not.toMatch(/\b1h\b/)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each([
+    ['5m', 10, 0, 'R-5m', 'Billed as 5m'],
+    ['1h', 0, 10, 'R-1H', 'Billed as 1h'],
+  ] as const)('labels the %s cache TTL override target', async (_ttl, cache5m, cache1h, badge, billingLabel) => {
+    const row = {
+      ...baseImageRow,
+      image_count: 0,
+      billing_mode: 'token',
+      cache_creation_tokens: 10,
+      cache_creation_5m_tokens: cache5m,
+      cache_creation_1h_tokens: cache1h,
+      cache_ttl_overridden: true,
+    }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    try {
+      await wrapper.find('.group.relative').trigger('mouseenter')
+      await nextTick()
+      const text = wrapper.get('.fixed').text()
+      expect(text).toContain(`TTL Override ${badge}`)
+      expect(text).toContain(billingLabel)
     } finally {
       wrapper.unmount()
     }
@@ -783,6 +814,43 @@ describe('admin UsageTable tooltip', () => {
 		const text = wrapper.text()
 		expect(text).toContain('gpt-5.6-sol')
 		expect(text).toContain('gpt-5.5')
+		expect(text).toContain(responseModel)
+		expect(text).toContain(expectedBadge)
+	})
+
+	it.each([
+		{ sent: 'gemini-4-carbon-high', responseModel: 'gemini-4-carbon', expectedBadge: 'Possible version variant' },
+		{ sent: 'gemini-4-neon-xhigh', responseModel: 'gemini-4-neon', expectedBadge: 'Possible version variant' },
+		{ sent: 'gemini-4-neon-high', responseModel: 'gemini-4-neon-low', expectedBadge: 'Different model' },
+		{ sent: 'gemini-4-carbon-high', responseModel: 'gemini-4-neon', expectedBadge: 'Different model' },
+		{ sent: 'gemini-helium-high', responseModel: 'gemini-4-helium', expectedBadge: 'Possible version variant' },
+		{ sent: 'gemini-helium-xhigh', responseModel: 'gemini-4-helium', expectedBadge: 'Possible version variant' },
+		{ sent: 'gemini-helium-high', responseModel: 'gemini-4-helium-low', expectedBadge: 'Different model' },
+		{ sent: 'gemini-helium-high', responseModel: 'gemini-4-neon', expectedBadge: 'Different model' },
+	])('classifies legacy Gemini tier audit rows $sent -> $responseModel', ({ sent, responseModel, expectedBadge }) => {
+		const wrapper = mount(UsageTable, {
+			props: {
+				data: [{
+					request_id: `req-${sent}-${responseModel}`,
+					model: sent,
+					upstream_model: sent,
+					upstream_response_model: responseModel,
+					upstream_model_mismatch: true,
+				}],
+				loading: false,
+				columns: [],
+			},
+			global: {
+				stubs: {
+					DataTable: DataTableStub,
+					EmptyState: true,
+					Icon: true,
+					Teleport: true,
+				},
+			},
+		})
+
+		const text = wrapper.text()
 		expect(text).toContain(responseModel)
 		expect(text).toContain(expectedBadge)
 	})

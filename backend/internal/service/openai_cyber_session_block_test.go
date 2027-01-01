@@ -268,6 +268,21 @@ func TestCyberSessionExplicitBlockKeyUsesTypedExplicitIdentity(t *testing.T) {
 	require.Empty(t, CyberSessionExplicitBlockKey(7, &gin.Context{}, nil))
 }
 
+func TestResolveCyberSessionIdentityClaudeCodeMatchesGatewayBlockKey(t *testing.T) {
+	const id = "550e8400-e29b-41d4-a716-446655440000"
+	c, body := newCyberBlockTestCtx(map[string]string{"X-Claude-Code-Session-Id": id}, `{}`)
+	resolved := ResolveCyberSessionIdentity(7, c, body)
+	require.True(t, resolved.Resolved())
+	require.Equal(t, []string{resolved.BlockKey}, resolved.LookupKeys)
+	require.NotContains(t, resolved.BlockKey, id)
+	c, body = newCyberBlockTestCtx(nil, `{"metadata":{"user_id":"{\"device_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"session_id\":\"550e8400-e29b-41d4-a716-446655440000\"}"}}`)
+	require.Equal(t, resolved.BlockKey, CyberSessionExplicitBlockKey(7, c, body))
+	c, body = newCyberBlockTestCtx(map[string]string{"session_id": id}, `{}`)
+	require.NotEqual(t, resolved.BlockKey, CyberSessionExplicitBlockKey(7, c, body))
+	c, body = newCyberBlockTestCtx(map[string]string{"X-Claude-Code-Session-Id": id, "thread_id": "a"}, `{"client_metadata":{"thread_id":"b"}}`)
+	require.Empty(t, CyberSessionExplicitBlockKey(7, c, body))
+}
+
 func TestResolveCyberSessionIdentityExposesOnlyHashedIdentity(t *testing.T) {
 	c, body := newCyberBlockTestCtx(nil, `{"client_metadata":{"thread_id":"private-thread-value"}}`)
 	resolution := ResolveCyberSessionIdentity(7, c, body)

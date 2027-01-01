@@ -421,12 +421,12 @@ func validateImagePricingIntervals(intervals []PricingInterval) error {
 		}
 		return nil
 	}
-	byLabel := make(map[string]ImagePricingTier, 3)
+	byLabel := make(map[string]ImagePricingTier, 4)
 	seenCells := make(map[string]struct{}, len(intervals))
 	for _, interval := range intervals {
 		label := imageTierLabel(interval.TierLabel)
 		if label == "" {
-			return fmt.Errorf("image pricing tier must be one of 1K, 2K, or 4K")
+			return fmt.Errorf("image pricing tier must be one of 1K, 2K, 4K, or 8K")
 		}
 		quality := strings.ToLower(strings.TrimSpace(interval.Quality))
 		if quality != "" && quality != ImageQualityLow && quality != ImageQualityMedium && quality != ImageQualityHigh {
@@ -452,15 +452,7 @@ func validateImagePricingIntervals(intervals []PricingInterval) error {
 			byLabel[label] = ImagePricingTier{Label: label, Resolution: resolution}
 		}
 	}
-	tiers := make([]ImagePricingTier, 0, 3)
-	for _, label := range []string{"1K", "2K", "4K"} {
-		tier, exists := byLabel[label]
-		if !exists {
-			tier = ImagePricingTier{Label: label, Resolution: defaultImageTierResolutions[label]}
-		}
-		tiers = append(tiers, tier)
-	}
-	_, err := normalizeImagePricingTiers(tiers)
+	_, err := normalizeImagePricingTiers(channelImagePricingTiers(byLabel))
 	return err
 }
 

@@ -514,13 +514,13 @@ func (r *ModelPricingResolver) GetRequestTierPriceWithQuality(resolved *Resolved
 	return 0
 }
 
-// GetImageTierPrice validates dimensions against the configured 1K/2K/4K
+// GetImageTierPrice validates dimensions against the configured resolution
 // thresholds, then returns the matching quality-specific or fallback price.
 func (r *ModelPricingResolver) GetImageTierPrice(resolved *ResolvedPricing, dimensions ImageDimensions, quality string) (float64, string, error) {
 	if resolved == nil {
 		return 0, "", fmt.Errorf("image pricing is unavailable")
 	}
-	tierByLabel := make(map[string]ImagePricingTier, 3)
+	tierByLabel := make(map[string]ImagePricingTier, 4)
 	for _, interval := range resolved.RequestTiers {
 		label := imageTierLabel(interval.TierLabel)
 		if label == "" {
@@ -530,15 +530,7 @@ func (r *ModelPricingResolver) GetImageTierPrice(resolved *ResolvedPricing, dime
 			tierByLabel[label] = ImagePricingTier{Label: label, Resolution: interval.Resolution}
 		}
 	}
-	tiers := make([]ImagePricingTier, 0, 3)
-	for _, label := range []string{"1K", "2K", "4K"} {
-		if tier, exists := tierByLabel[label]; exists {
-			tiers = append(tiers, tier)
-		} else {
-			tiers = append(tiers, ImagePricingTier{Label: label, Resolution: defaultImageTierResolutions[label]})
-		}
-	}
-	matched, err := MatchImagePricingTier(dimensions, tiers)
+	matched, err := MatchImagePricingTier(dimensions, channelImagePricingTiers(tierByLabel))
 	if err != nil {
 		return 0, "", err
 	}

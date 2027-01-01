@@ -33,10 +33,25 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	body []byte,
 	startTime time.Time,
 ) (*OpenAIForwardResult, error) {
+	return s.forwardResponsesViaRawChatCompletionsAttempt(ctx, c, account, body, startTime, "")
+}
+
+func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletionsAttempt(
+	ctx context.Context,
+	c *gin.Context,
+	account *Account,
+	body []byte,
+	startTime time.Time,
+	compactFallback string,
+) (*OpenAIForwardResult, error) {
+	if diagnosticRequestedReasoningEffortFromContext(ctx) == nil {
+		ctx = WithRawRequestedReasoningEffort(ctx, body)
+	}
 	// DeepSeek 原生 /responses 不认识 compaction_trigger：remote compaction v2 会得到
 	// reasoning+message 而非 compaction item，Codex 判 fatal。这里改写成普通总结回合
 	// （剥 trigger + 注入总结指令 + 强制非流式），回程再合成 compaction item。
 	compact := isOpenAINativeCompactionV2(c) && HasCompactionTriggerInInput(body)
+	originalBody := body
 	if compact {
 		rewritten, err := buildDeepSeekCompactChatBody(body)
 		if err != nil {
@@ -76,6 +91,9 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	}
 	billingModel := resolveOpenAIForwardModel(account, originalModel, "")
 	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)
+	if compactFallback != "" {
+		upstreamModel = compactFallback
+	}
 	if cappedBody, changed, policyErr := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, upstreamModel, body); policyErr != nil {
 		if IsReasoningEffortPolicyDenied(policyErr) {
 			writeOpenAIReasoningEffortPolicyDeniedResponse(c, policyErr)
@@ -127,9 +145,6 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 		return nil, fmt.Errorf("convert responses to chat completions: %w", err)
 	}
 
-	reasoningEffort := extractOpenAIReasoningEffortFromBody(body, upstreamModel, billingModel, originalModel)
-	// 国产模型默认 effort 补充：需要 mappedModel 判定，推迟到 billingModel 算出之后。
-	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, billingModel)
 	chatReq.Model = upstreamModel
 	if openai.GPT62ModelID(upstreamModel) != "" || openai.GPT63ModelID(upstreamModel) != "" {
 		chatReq.Temperature = nil
@@ -142,6 +157,20 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	chatBody, err := json.Marshal(chatReq)
 	if err != nil {
 		return nil, fmt.Errorf("marshal chat completions fallback request: %w", err)
+	}
+	if IsCNProvider(account.Platform) {
+		if normalized, changed := NormalizeGLMOpenAIReasoningEffort(chatBody, upstreamModel); changed {
+			chatBody = normalized
+		}
+		capped, _, policyErr := applyFinalOpenAIReasoningEffortCeiling(ctx, account, chatBody, upstreamModel)
+		if policyErr != nil {
+			if IsReasoningEffortPolicyDenied(policyErr) {
+				MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalPolicyDenied)
+				writeOpenAIResponsesFallbackError(c, http.StatusForbidden, "permission_error", policyErr.Error())
+			}
+			return nil, policyErr
+		}
+		chatBody = capped
 	}
 	chatBody, err = s.applyOpenAIFastPolicyToBody(ctx, account, upstreamModel, chatBody)
 	if err != nil {
@@ -162,6 +191,10 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	// json_schema 经 chat 桥原样转成该字段，必须剔除；text / json_object 均可用，
 	// 保持原样。剔除后模型退回纯文本输出，Codex 不依赖结构化输出即可继续。
 	chatBody = stripDeepSeekUnsupportedChatResponseFormat(account, chatBody)
+	// Responses configuration_update items do not survive the Chat conversion.
+	// Read the serialized effort, retaining the original thinking hint for providers that use it.
+	reasoningEffort := extractOpenAIReasoningEffortFromBody(chatBody, upstreamModel, billingModel, originalModel)
+	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, billingModel)
 	// Keep the final outbound tier for usage-time reconciliation. A policy
 	// filter that removes the field therefore leaves this nil.
 	serviceTier := extractOpenAIServiceTierFromBody(chatBody)
@@ -192,6 +225,12 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	if resp.StatusCode >= 400 {
 		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
 		if compact {
+			// The Chat conversion removed the trigger. Check the original compact
+			// request and rebuild the Chat body so the fallback gets its own policy checks.
+			if _, fallback, retry := s.prepareOpenAICompactFallbackRetry(c, account, originalModel, originalBody, resp.StatusCode, upstreamMsg, respBody, compactFallback != ""); retry && !strings.EqualFold(fallback, upstreamModel) {
+				s.appendOpenAICompactFallbackRetryOps(c, account, resp, respBody, upstreamMsg, false)
+				return s.forwardResponsesViaRawChatCompletionsAttempt(ctx, c, account, originalBody, startTime, fallback)
+			}
 			logger.L().Warn("openai responses chat fallback: deepseek compact upstream error",
 				zap.Int64("account_id", account.ID),
 				zap.Int("status", resp.StatusCode),
@@ -292,6 +331,7 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsResponses(
 		Stream:                        false,
 		Duration:                      time.Since(startTime),
 		UpstreamSessionID:             upstreamSessionIDFromResponse(resp),
+		ImageCountUnmeasured:          true,
 	}, nil
 }
 
@@ -375,6 +415,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  scan.FirstTokenMs,
 			UpstreamSessionID:             upstreamSessionIDFromResponse(resp),
+			ImageCountUnmeasured:          true,
 		}, fmt.Errorf("stream usage incomplete: %w", scan.Err)
 	}
 	if err := state.ValidateToolCallArguments(); err != nil {
@@ -394,6 +435,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  scan.FirstTokenMs,
 			UpstreamSessionID:             upstreamSessionIDFromResponse(resp),
+			ImageCountUnmeasured:          true,
 		}, fmt.Errorf("invalid tool call arguments from upstream: %w", err)
 	}
 
@@ -434,6 +476,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 		Duration:                      time.Since(startTime),
 		FirstTokenMs:                  scan.FirstTokenMs,
 		UpstreamSessionID:             upstreamSessionIDFromResponse(resp),
+		ImageCountUnmeasured:          true,
 	}, nil
 }
 
@@ -575,6 +618,40 @@ func stripDeepSeekUnsupportedChatResponseFormat(account *Account, chatBody []byt
 	return updated
 }
 
+// deepSeekChatTemperatureMax 是 DeepSeek 系上游 temperature 的出站钳制上限。
+// DeepSeek 官方 API 接受 [0, 2]，但百炼（dashscope）对 ≥ 2 的值回 400
+// "'temperature' must be Float"（文案误导，实为越界而非类型），负值同样被拒。
+// 钳到 1.99：与 2 的采样行为差异可忽略，换来百炼承载账号不再吃 400。
+const deepSeekChatTemperatureMax = 1.99
+
+// clampDeepSeekChatTemperature 把 temperature 钳进 DeepSeek 系上游接受的范围
+// [0, deepSeekChatTemperatureMax]。判定与 requiresDeepSeekChatReasoning 同源
+// （官方 DeepSeek API / platform=deepseek / OpenCode Zen 的 deepseek-* 模型），
+// 不命中的上游原样返回（字节不变）；temperature 缺省或非数字时同样不动。
+func clampDeepSeekChatTemperature(account *Account, body []byte) []byte {
+	if !requiresDeepSeekChatReasoning(account, body) {
+		return body
+	}
+	temperature := gjson.GetBytes(body, "temperature")
+	if temperature.Type != gjson.Number {
+		return body
+	}
+	value := temperature.Float()
+	clamped := value
+	if value < 0 {
+		clamped = 0
+	} else if value >= 2 {
+		clamped = deepSeekChatTemperatureMax
+	}
+	if clamped == value {
+		return body
+	}
+	if updated, err := sjson.SetBytes(body, "temperature", clamped); err == nil {
+		return updated
+	}
+	return body
+}
+
 // isDeepSeekSemanticsChatUpstream 报告出站 /chat/completions 请求是否打到
 // 不接受 response_format=json_schema 的 DeepSeek 语义上游。
 //
@@ -642,25 +719,29 @@ func requiresDeepSeekChatReasoning(account *Account, body []byte) bool {
 // 桥接会从 summary / 缓存回注真实明文；这里只填仍为空的缺口，不覆盖已有内容。
 // 判定见 requiresDeepSeekChatReasoning，不命中的上游原样返回（字节不变）。
 func ensureDeepSeekChatReasoningPlaceholders(account *Account, body []byte) []byte {
-	if !requiresDeepSeekChatReasoning(account, body) {
+	if len(body) == 0 || !requiresDeepSeekChatReasoning(account, body) || !gjson.ValidBytes(body) {
 		return body
 	}
-	messages := gjson.GetBytes(body, "messages")
+	messages := parseRawJSONView(body).Get("messages")
 	if !messages.IsArray() {
 		return body
 	}
 	var edits []jsonObjectStringFieldEdit
 	var indexes []int
-	for i, msg := range messages.Array() {
+	idx := 0
+	messages.ForEach(func(_, msg gjson.Result) bool {
+		i := idx
+		idx++
 		if strings.TrimSpace(msg.Get("role").String()) != "assistant" {
-			continue
+			return true
 		}
 		if msg.Get("reasoning_content").String() != "" {
-			continue
+			return true
 		}
 		edits = append(edits, jsonObjectStringFieldEdit{object: msg, value: deepSeekChatReasoningPlaceholderText})
 		indexes = append(indexes, i)
-	}
+		return true
+	})
 	if len(edits) == 0 {
 		return body
 	}

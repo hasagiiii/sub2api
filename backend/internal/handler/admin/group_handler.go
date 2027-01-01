@@ -218,6 +218,7 @@ type CreateGroupRequest struct {
 	ImagePrice1K                    *float64                      `json:"image_price_1k"`
 	ImagePrice2K                    *float64                      `json:"image_price_2k"`
 	ImagePrice4K                    *float64                      `json:"image_price_4k"`
+	ImagePrice8K                    *float64                      `json:"image_price_8k"`
 	ImageInputPricePerImage         *float64                      `json:"image_input_price_per_image"`
 	ImageResolution1K               string                        `json:"image_resolution_1k"`
 	ImageResolution2K               string                        `json:"image_resolution_2k"`
@@ -311,6 +312,7 @@ type UpdateGroupRequest struct {
 	ImagePrice1K                    *float64                      `json:"image_price_1k"`
 	ImagePrice2K                    *float64                      `json:"image_price_2k"`
 	ImagePrice4K                    *float64                      `json:"image_price_4k"`
+	ImagePrice8K                    *float64                      `json:"image_price_8k"`
 	ImageInputPricePerImage         *float64                      `json:"image_input_price_per_image"`
 	ImageResolution1K               *string                       `json:"image_resolution_1k"`
 	ImageResolution2K               *string                       `json:"image_resolution_2k"`
@@ -742,6 +744,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		ImagePrice1K:                    req.ImagePrice1K,
 		ImagePrice2K:                    req.ImagePrice2K,
 		ImagePrice4K:                    req.ImagePrice4K,
+		ImagePrice8K:                    req.ImagePrice8K,
 		ImageInputPricePerImage:         req.ImageInputPricePerImage,
 		ImageResolution1K:               req.ImageResolution1K,
 		ImageResolution2K:               req.ImageResolution2K,
@@ -905,6 +908,7 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		ImagePrice1K:                    req.ImagePrice1K,
 		ImagePrice2K:                    req.ImagePrice2K,
 		ImagePrice4K:                    req.ImagePrice4K,
+		ImagePrice8K:                    req.ImagePrice8K,
 		ImageInputPricePerImage:         req.ImageInputPricePerImage,
 		ImageResolution1K:               req.ImageResolution1K,
 		ImageResolution2K:               req.ImageResolution2K,

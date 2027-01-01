@@ -227,6 +227,7 @@ func groupFromServiceBase(g *service.Group) Group {
 		ImagePrice1K:                    g.ImagePrice1K,
 		ImagePrice2K:                    g.ImagePrice2K,
 		ImagePrice4K:                    g.ImagePrice4K,
+		ImagePrice8K:                    g.ImagePrice8K,
 		ImageResolution1K:               g.ImageResolution1K,
 		ImageResolution2K:               g.ImageResolution2K,
 		ImageResolution4K:               g.ImageResolution4K,
@@ -915,7 +916,7 @@ func adminUpstreamReasoningEffort(l *service.UsageLog) *string {
 		return nil
 	}
 	requested := userFacingReasoningEffort(l)
-	if requested != nil && service.NormalizeMaxReasoningEffort(*requested) == service.NormalizeMaxReasoningEffort(forwarded) {
+	if requested != nil && service.ReasoningEffortValuesEqual(*requested, forwarded) {
 		return nil
 	}
 	return &forwarded

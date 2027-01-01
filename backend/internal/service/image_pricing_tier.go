@@ -13,6 +13,7 @@ var defaultImageTierResolutions = map[string]string{
 	"1K": "1024x1024",
 	"2K": "2048x2048",
 	"4K": "4096x4096",
+	"8K": "8192x8192",
 }
 
 type ImageDimensions struct {
@@ -91,6 +92,22 @@ type normalizedImagePricingTier struct {
 	dimensions ImageDimensions
 }
 
+// Keep the existing resolution limit unless the channel explicitly prices 8K.
+func channelImagePricingTiers(byLabel map[string]ImagePricingTier) []ImagePricingTier {
+	tiers := make([]ImagePricingTier, 0, 4)
+	for _, label := range []string{"1K", "2K", "4K"} {
+		tier, exists := byLabel[label]
+		if !exists {
+			tier = ImagePricingTier{Label: label, Resolution: defaultImageTierResolutions[label]}
+		}
+		tiers = append(tiers, tier)
+	}
+	if tier, exists := byLabel[ImageBillingSize8K]; exists {
+		tiers = append(tiers, tier)
+	}
+	return tiers
+}
+
 func MatchImagePricingTier(dimensions ImageDimensions, tiers []ImagePricingTier) (*ImagePricingTier, error) {
 	if dimensions.Width <= 0 || dimensions.Height <= 0 {
 		return nil, fmt.Errorf("image width and height must be positive")
@@ -136,7 +153,7 @@ func normalizeImagePricingTiers(tiers []ImagePricingTier) ([]normalizedImagePric
 	for _, tier := range tiers {
 		label := imageTierLabel(tier.Label)
 		if label == "" {
-			return nil, fmt.Errorf("image pricing tier must be one of 1K, 2K, or 4K")
+			return nil, fmt.Errorf("image pricing tier must be one of 1K, 2K, 4K, or 8K")
 		}
 		if _, exists := seen[label]; exists {
 			return nil, fmt.Errorf("duplicate image pricing tier %s", label)
@@ -189,6 +206,8 @@ func imageTierLabel(value string) string {
 		return "2K"
 	case "4K":
 		return "4K"
+	case "8K":
+		return "8K"
 	default:
 		return ""
 	}

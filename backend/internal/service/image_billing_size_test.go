@@ -24,6 +24,10 @@ func TestClassifyImageBillingTier(t *testing.T) {
 		{name: "long edge 2k tall boundary", size: "1440x2560", wantTier: "2K", wantOK: true},
 		{name: "long edge 2k below 4k boundary", size: "3839x2160", wantTier: "2K", wantOK: true},
 		{name: "long edge 4k boundary", size: "3840x1024", wantTier: "4K", wantOK: true},
+		{name: "explicit 8k landscape", size: "7680x4320", wantTier: "8K", wantOK: true},
+		{name: "explicit 8k square", size: "8192x8192", wantTier: "8K", wantOK: true},
+		{name: "long edge 8k", size: "10880x6120", wantTier: "8K", wantOK: true},
+		{name: "tier string 8k", size: "8k", wantTier: "8K", wantOK: true},
 		{name: "tier string 1k", size: "1k", wantTier: "1K", wantOK: true},
 		{name: "Gemini 512 tier", size: "512", wantTier: "1K", wantOK: true},
 		{name: "Gemini 0.5k alias", size: "0.5K", wantTier: "1K", wantOK: true},
@@ -39,6 +43,23 @@ func TestClassifyImageBillingTier(t *testing.T) {
 			require.Equal(t, tt.wantTier, gotTier)
 		})
 	}
+}
+
+func TestChannelImagePricingOptional8KTier(t *testing.T) {
+	price := 0.34
+	resolved := &ResolvedPricing{RequestTiers: []PricingInterval{{TierLabel: "8K", PerRequestPrice: &price}}}
+	dimensions := ImageDimensions{Width: 7680, Height: 4320}
+	resolver := &ModelPricingResolver{}
+	require.NoError(t, validateImagePricingIntervals(resolved.RequestTiers))
+	got, tier, err := resolver.GetImageTierPrice(resolved, dimensions, "")
+	require.NoError(t, err)
+	require.Equal(t, "8K", tier)
+	require.Equal(t, price, got)
+	resolved.RequestTiers[0].Resolution = "2048x2048"
+	require.Error(t, validateImagePricingIntervals(resolved.RequestTiers))
+	resolved.RequestTiers = nil
+	_, _, err = resolver.GetImageTierPrice(resolved, dimensions, "")
+	require.Error(t, err)
 }
 
 func TestResolveImageBillingSize(t *testing.T) {

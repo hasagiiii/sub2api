@@ -263,9 +263,14 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 					zap.Int("excluded_account_count", len(failedAccountIDs)),
 				)
 				if len(failedAccountIDs) == 0 {
-					cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, requestModel, routingModel, service.PlatformOpenAI)
+					cls := classifyNoAccountSelectionErrorFromGin(c, h.gatewayService, apiKey, routingModel, clientRequestModel, service.PlatformOpenAI, selErr)
+					if errors.Is(selErr, service.ErrChannelModelRestricted) {
+						failImageStatus(cls.Message)
+						h.handleStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
+						return
+					}
 					if !cls.ModelNotFound {
-						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+						markOpsRoutingCapacityLimitedIfNoAvailable(c, selErr)
 					}
 					message := cls.Message
 					if !cls.ModelNotFound {
@@ -338,14 +343,20 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 					zap.Int("excluded_account_count", len(failedAccountIDs)),
 				)
 				if len(failedAccountIDs) == 0 {
+					if errors.Is(selErr, service.ErrChannelModelRestricted) {
+						cls := classifyNoAccountSelectionErrorFromGin(c, h.gatewayService, apiKey, routingModel, clientRequestModel, service.PlatformOpenAI, selErr)
+						failImageStatus(cls.Message)
+						h.handleStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
+						return
+					}
 					if tier, unsupported := h.gatewayService.OpenAIImageSizeTierUnsupported(c.Request.Context(), apiKey.GroupID, routingModel, parsed.Size, "", parsed.RequiredCapabilityForModel(channelMapping.MappedModel)); unsupported {
 						service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
 						h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", service.OpenAIImageSizeTierUnsupportedMessage(parsed.Size, tier), streamStarted)
 						return
 					}
-					cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, clientRequestModel, routingModel, service.PlatformOpenAI)
+					cls := classifyNoAccountSelectionErrorFromGin(c, h.gatewayService, apiKey, routingModel, clientRequestModel, service.PlatformOpenAI, selErr)
 					if !cls.ModelNotFound {
-						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+						markOpsRoutingCapacityLimitedIfNoAvailable(c, selErr)
 					}
 					message := cls.Message
 					if !cls.ModelNotFound {
@@ -365,7 +376,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 				return
 			}
 			if sel == nil || sel.Account == nil {
-				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, clientRequestModel, routingModel, service.PlatformOpenAI)
+				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, routingModel, clientRequestModel, service.PlatformOpenAI)
 				if !cls.ModelNotFound {
 					markOpsRoutingCapacityLimited(c)
 				}
@@ -606,7 +617,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 						return
 					}
 					switchCount++
-					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr.StatusCode, switchCount, &oauth429FailoverState) {
+					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr, switchCount, &oauth429FailoverState) {
 						failImageStatus("All available accounts exhausted")
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return

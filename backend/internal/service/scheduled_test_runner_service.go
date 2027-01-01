@@ -2,15 +2,24 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 )
 
 const scheduledTestDefaultMaxWorkers = 10
+
+const (
+	scheduledTestRunnerLeaderLockKey = "scheduled_test:runner"
+	scheduledTestRunnerTimeout       = 12 * time.Minute
+	// Keep the lease longer than the execution budget, including Pelican group tests.
+	scheduledTestRunnerLeaderLockTTL = scheduledTestRunnerTimeout + time.Minute
+)
 
 // ScheduledTestRunnerService periodically scans due test plans and executes them.
 type ScheduledTestRunnerService struct {
@@ -24,6 +33,10 @@ type ScheduledTestRunnerService struct {
 	// groupTests runs the Pelican group tests on the same tick; nil disables them.
 	groupTests   *PelicanGroupTestService
 	candyMonitor *ChannelMonitorV2CandyService
+
+	lockCache  LeaderLockCache
+	db         *sql.DB
+	instanceID string
 
 	cron      *cron.Cron
 	startOnce sync.Once
@@ -45,7 +58,18 @@ func NewScheduledTestRunnerService(
 		rateLimitSvc:   rateLimitSvc,
 		cfg:            cfg,
 		runPelican:     accountTestSvc.RunPelicanBackground,
+		instanceID:     uuid.NewString(),
 	}
+}
+
+// SetLeaderLock injects cross-instance mutual exclusion so blue/green workers
+// or multi-replica deployments never execute the same due test plan twice.
+func (s *ScheduledTestRunnerService) SetLeaderLock(lockCache LeaderLockCache, db *sql.DB) {
+	if s == nil {
+		return
+	}
+	s.lockCache = lockCache
+	s.db = db
 }
 
 // Start begins the cron ticker (every minute).
@@ -93,29 +117,44 @@ func (s *ScheduledTestRunnerService) Stop() {
 func (s *ScheduledTestRunnerService) runScheduled() {
 	// Delay 10s so execution lands at ~:10 of each minute instead of :00.
 	time.Sleep(10 * time.Second)
+	s.runDuePlans()
+}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+func (s *ScheduledTestRunnerService) runDuePlans() {
+	lockCtx, lockCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	release, ok := tryAcquireSingletonLeaderLock(lockCtx, s.lockCache, s.db, scheduledTestRunnerLeaderLockKey, s.instanceID, scheduledTestRunnerLeaderLockTTL)
+	lockCancel()
+	if !ok {
+		return
+	}
+	defer release()
+
+	ctx, cancel := context.WithTimeout(context.Background(), scheduledTestRunnerTimeout)
 	defer cancel()
 
 	now := time.Now()
-	if err := s.scheduledSvc.resultRepo.PruneExpiredPelican(ctx, now.Add(-7*24*time.Hour)); err != nil {
-		logger.LegacyPrintf("service.scheduled_test_runner", "pelican history cleanup failed: %v", err)
+	if s.scheduledSvc != nil && s.scheduledSvc.resultRepo != nil {
+		if err := s.scheduledSvc.resultRepo.PruneExpiredPelican(ctx, now.Add(-7*24*time.Hour)); err != nil {
+			logger.LegacyPrintf("service.scheduled_test_runner", "pelican history cleanup failed: %v", err)
+		}
 	}
-	s.groupTests.Cleanup(ctx, now)
 	// Group tests run beside the account plans rather than after them.
 	var groupRuns sync.WaitGroup
-	groupRuns.Add(2)
-	go func() { defer groupRuns.Done(); s.candyMonitor.RunDue(ctx, now) }()
-	go func() {
-		defer groupRuns.Done()
-		s.groupTests.RunDue(ctx, now)
-	}()
+	if s.groupTests != nil {
+		s.groupTests.Cleanup(ctx, now)
+		groupRuns.Go(func() { s.groupTests.RunDue(ctx, now) })
+	}
+	if s.candyMonitor != nil {
+		groupRuns.Go(func() { s.candyMonitor.RunDue(ctx, now) })
+	}
 	defer groupRuns.Wait()
 	// Group rules cover accounts that started matching since the last tick.
-	if created, err := s.scheduledSvc.SyncQualityTemplates(ctx); err != nil {
-		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] quality template sync error: %v", err)
-	} else if created > 0 {
-		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] quality templates added %d rules", created)
+	if s.scheduledSvc != nil {
+		if created, err := s.scheduledSvc.SyncQualityTemplates(ctx); err != nil {
+			logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] quality template sync error: %v", err)
+		} else if created > 0 {
+			logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] quality templates added %d rules", created)
+		}
 	}
 	plans, err := s.planRepo.ListDue(ctx, now)
 	if err != nil {
