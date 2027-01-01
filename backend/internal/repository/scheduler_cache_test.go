@@ -266,3 +266,26 @@ func TestSchedulerMetadataAccountDropsInvalidUpstreamBillingProbe(t *testing.T) 
 		require.NotContains(t, metadata.Extra, service.UpstreamBillingProbeExtraKey)
 	}
 }
+
+func TestSchedulerMetadataAccountProjectsInheritedOpenAIVideoReadWithoutIdentity(t *testing.T) {
+	account := service.Account{
+		ID:       28,
+		Platform: service.PlatformOpenAI,
+		Type:     service.AccountTypeOAuth,
+		Credentials: map[string]any{
+			"chatgpt_account_id": "acct_inherited_456",
+			"access_token":       "secret-access-token",
+		},
+	}
+
+	_, payload, err := marshalSchedulerCacheAccount(account)
+	require.NoError(t, err)
+	require.NotContains(t, string(payload), "acct_inherited_456")
+	var metadata service.Account
+	require.NoError(t, json.Unmarshal([]byte(payload), &metadata))
+
+	require.Empty(t, metadata.GetChatGPTAccountID())
+	require.True(t, metadata.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
+	require.True(t, metadata.SchedulerHasChatGPTAccountID)
+	require.Empty(t, metadata.GetCredential("access_token"))
+}

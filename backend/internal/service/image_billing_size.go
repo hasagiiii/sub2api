@@ -44,6 +44,12 @@ func ClassifyImageBillingTier(size string) (string, bool) {
 		return ImageBillingSize4K, true
 	case "8k":
 		return ImageBillingSize8K, true
+	// 上游对常见显式尺寸的固定分档；与本地长边阈值分档一致的项保留。
+	// 2048x2048 / 2048x1152 本地定制明确按 1K 计费，仍走下方长边阈值逻辑。
+	case "3840x2160", "2160x3840":
+		return ImageBillingSize4K, true
+	case "7680x4320", "4320x7680", "8192x8192":
+		return ImageBillingSize8K, true
 	}
 
 	width, height, ok := parseImageBillingDimensions(trimmed)

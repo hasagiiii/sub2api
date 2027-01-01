@@ -1185,7 +1185,12 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 	result *OpenAIForwardResult,
 	multiplier float64,
 ) *CostBreakdown {
-	sizeTier := NormalizeImageBillingTierOrDefault(result.ImageSize)
+	// Keep explicit labels (including label-only HD) intact for the group price
+	// check; normalizing HD to 2K here would shadow an explicit channel HD tier.
+	sizeTier := imageIntervalTierLabel(result.ImageSize)
+	if sizeTier == "" {
+		sizeTier = NormalizeImageBillingTierOrDefault(result.ImageSize)
+	}
 	billingSize := imageBillingSizeOrTier(result.ImageSize)
 	resolved := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey)
 	if resolved != nil && resolved.Source == PricingSourceGroup &&

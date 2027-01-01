@@ -2462,7 +2462,7 @@ func (s *BillingService) calculatePerRequestCost(resolved *ResolvedPricing, inpu
 					// final settlement uses the provider's output dimensions.
 					unitPrice, _ = input.Resolver.GetMaxImagePixelTierPrice(resolved, input.Quality)
 				}
-			} else if imageTierLabel(input.SizeTier) == "" {
+			} else if imageIntervalTierLabel(input.SizeTier) == "" {
 				dimensions, err := ParseImageRequestDimensions(input.SizeTier)
 				if err != nil {
 					return nil, err
@@ -2513,7 +2513,7 @@ func imagePricingUsesPixels(intervals []PricingInterval) bool {
 		if isImagePixelPricingInterval(interval) {
 			return true
 		}
-		if strings.TrimSpace(interval.Resolution) != "" || imageTierLabel(interval.TierLabel) != "" {
+		if strings.TrimSpace(interval.Resolution) != "" || imageIntervalTierLabel(interval.TierLabel) != "" {
 			return false
 		}
 	}
@@ -2762,14 +2762,15 @@ func (s *BillingService) ForceUpdatePricing() error {
 
 // ImagePriceConfig 图片计费配置
 //
-// 老调用方仍可只填 Price1K/Price2K/Price4K（兼容旧三档定价）。
+// 老调用方仍可只填 Price1K/Price2K/Price4K/Price8K（兼容平铺档位定价）。
 // 新调用方推荐同时填充 PricingMatrix + RawWidth + RawHeight + Quality，
 // 此时计费命中按 spec D5 三级回退顺序：
 //
 //  1. 矩阵命中: PricingMatrix[tier_key][quality_key]，
 //     tier_key 由 (RawWidth, RawHeight) 按 1K/2K/4K 分辨率阈值匹配，
 //     quality_key 由 Quality 经 NormalizeImageQuality 归一。
-//  2. 旧三档命中: 按已归一的 imageSize ("1K"/"2K"/"4K") 命中 Price1K/2K/4K。
+//     8K 不参与矩阵，直接跳过本级。
+//  2. 平铺档位命中: 按已归一的 imageSize ("1K"/"2K"/"4K"/"8K") 命中 Price1K/2K/4K/8K。
 //  3. LiteLLM 默认价: getDefaultImagePrice 提供。
 //
 // 任意一级缺失即跳到下一级；矩阵中只缺某 (tier,quality) 单元格也会回退。
@@ -2959,6 +2960,22 @@ func (s *BillingService) CalculateImageCostValidated(model string, imageSize str
 		return &CostBreakdown{}, nil
 	}
 	tierLabel := imageTierLabel(imageSize)
+	if tierLabel == "" {
+		// 8K is a flat billing tier outside the 1K/2K/4K resolution matrix:
+		// both the named tier ("8K") and explicit dimensions above 4K bill at
+		// Price8K / the default 8K price instead of being matched as matrix tiers.
+		if billingTier, ok := ClassifyImageBillingTier(imageSize); ok && billingTier == ImageBillingSize8K {
+			tierLabel = ImageBillingSize8K
+		}
+	}
+	if tierLabel == ImageBillingSize8K && groupConfig != nil && (groupConfig.RawWidth > 0 || groupConfig.RawHeight > 0) {
+		// The pricing matrix only covers 1K/2K/4K. Drop raw pixels on a copy so an
+		// 8K request cannot hit a lower matrix row or fail the 4K upper bound.
+		cfg := *groupConfig
+		cfg.RawWidth = 0
+		cfg.RawHeight = 0
+		groupConfig = &cfg
+	}
 	if tierLabel == "" && groupConfig != nil {
 		dimensions, err := ParseImageRequestDimensions(imageSize)
 		if err != nil {
@@ -3135,7 +3152,7 @@ func isSeedreamImageModel(model string) bool {
 //
 // 仅当以下条件全部满足才命中：
 //   - PricingMatrix 非空
-//   - RawWidth>0 && RawHeight>0，且能命中 1K/2K/4K 阈值之一
+//   - RawWidth>0 && RawHeight>0，且能命中 1K/2K/4K 阈值之一（8K 像素尺寸不属于矩阵，直接回退）
 //   - 矩阵中存在 tier_key -> quality_key 对应单元格
 //
 // 任一缺失返回 (0, false)，由调用方走下一级回退。
@@ -3144,6 +3161,11 @@ func lookupImagePricingMatrix(cfg *ImagePriceConfig) (float64, bool, error) {
 		return 0, false, nil
 	}
 	if cfg.RawWidth <= 0 || cfg.RawHeight <= 0 {
+		return 0, false, nil
+	}
+	// The matrix has no 8K row: 8K pixels fall through to Price8K / the default
+	// 8K price instead of erroring against the 4K upper bound.
+	if tier, ok := ClassifyImageBillingTier(fmt.Sprintf("%dx%d", cfg.RawWidth, cfg.RawHeight)); ok && tier == ImageBillingSize8K {
 		return 0, false, nil
 	}
 	matched, err := MatchImagePricingTier(ImageDimensions{Width: cfg.RawWidth, Height: cfg.RawHeight}, []ImagePricingTier{

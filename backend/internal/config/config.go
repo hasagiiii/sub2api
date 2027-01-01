@@ -4246,6 +4246,19 @@ func GetServerAddress() string {
 	return fmt.Sprintf("%s:%d", host, port)
 }
 
+// HasNonInheritableSideListeners checks fixed ports before the supervisor
+// starts, without loading or validating unrelated application settings.
+func HasNonInheritableSideListeners() bool {
+	v := viper.New()
+	v.SetConfigName("config")
+	v.SetConfigType("yaml")
+	configureConfigSource(v.SetConfigFile, v.AddConfigPath)
+	v.AutomaticEnv()
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	_ = v.ReadInConfig()
+	return v.GetBool("server.pprof.enabled") || v.GetBool("inner_api_rpc.enabled")
+}
+
 // GetServerShutdownHardTimeout computes the resident supervisor's SIGKILL safety
 // timeout on full service stop from server.shutdown_drain_seconds and
 // server.shutdown_timeout_seconds (plus cleanup margin, floored at 30s).
@@ -4270,10 +4283,10 @@ func GetServerShutdownHardTimeout() time.Duration {
 		drainSec = 0
 	}
 	timeoutSec := v.GetInt("server.shutdown_timeout_seconds")
-	if legacy := v.GetInt("server.graceful_shutdown_timeout"); legacy > 0 {
+	if legacy := v.GetInt("server.graceful_shutdown_timeout"); legacy > 0 && timeoutSec == 5 {
 		timeoutSec = legacy
 	}
-	if legacy := v.GetInt("server.shutdown_drain_delay"); legacy > 0 {
+	if legacy := v.GetInt("server.shutdown_drain_delay"); legacy > 0 && drainSec == 0 {
 		drainSec = legacy
 	}
 	if timeoutSec < 5 {

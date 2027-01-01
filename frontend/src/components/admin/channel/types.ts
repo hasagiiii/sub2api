@@ -281,6 +281,8 @@ export function intervalHasPrice(interval: IntervalFormEntry): boolean {
     interval.input_price,
     interval.output_price,
     interval.cache_write_price,
+    interval.cache_write_1h_price,
+    interval.cache_write_12h_price,
     interval.cache_read_price,
     interval.input_multiplier,
     interval.output_multiplier,
@@ -395,7 +397,7 @@ function validateImageTierIntervals(intervals: IntervalFormEntry[], t: Translate
   }
   for (const interval of intervals) {
     const label = interval.tier_label.trim().toUpperCase()
-    if (!['1K', '2K', '4K'].includes(label)) return t('admin.channels.form.imageTierValidation')
+    if (!['1K', '2K', '4K', '8K', 'HD'].includes(label)) return t('admin.channels.form.imageTierValidation')
   }
   return null
 }

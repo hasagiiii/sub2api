@@ -437,12 +437,8 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 
 	// Only opted-in non-streaming requests may finish an in-flight upstream call
 	// after disconnect. Streaming and retry backoff retain client cancellation.
-	upstreamCtx := ctx
-	if !reqStream {
-		var release context.CancelFunc
-		upstreamCtx, release = detachStreamUpstreamContext(ctx, false)
-		defer release()
-	}
+	upstreamCtx, release := detachClaudeForwardUpstreamContext(ctx, reqStream)
+	defer release()
 	// 重试循环
 	var resp *http.Response
 	lastWireBody := body
@@ -1181,4 +1177,17 @@ func (s *GatewayService) sseStreamErrorEventFailover(ctx context.Context, c *gin
 		StatusCode:   semanticStatus,
 		ResponseBody: body,
 	}
+}
+
+// detachClaudeForwardUpstreamContext prepares the context shared by all attempts of a Claude Forward request.
+// Streaming requests retain downstream cancellation, including header waits and retries: an idle or
+// unresponsive upstream must be aborted as soon as the client goes away. Non-stream requests keep
+// following downstream cancellation too, unless the entry point explicitly enabled background
+// draining after disconnect (NonStreamDisconnectDrain); only then is the attempt detached, bounded
+// by the drain timeout. Retries share this context.
+func detachClaudeForwardUpstreamContext(ctx context.Context, stream bool) (context.Context, context.CancelFunc) {
+	if stream {
+		return ctx, func() {}
+	}
+	return detachStreamUpstreamContext(ctx, false)
 }

@@ -474,6 +474,7 @@ func (g *Group) BuildImagePriceConfig(rawWidth, rawHeight int, quality string) *
 		Price1K:            g.ImagePrice1K,
 		Price2K:            g.ImagePrice2K,
 		Price4K:            g.ImagePrice4K,
+		Price8K:            g.ImagePrice8K,
 		InputPricePerImage: g.ImageInputPricePerImage,
 		Resolution1K:       g.ImageResolution1K,
 		Resolution2K:       g.ImageResolution2K,

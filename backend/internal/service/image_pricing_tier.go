@@ -13,8 +13,15 @@ var defaultImageTierResolutions = map[string]string{
 	"1K": "1024x1024",
 	"2K": "2048x2048",
 	"4K": "4096x4096",
+	// 8K is only available as an explicit channel (standard) tier; the group
+	// resolution matrix still stops at 4K.
 	"8K": "8192x8192",
 }
+
+const (
+	imageIntervalTier8K = "8K"
+	imageIntervalTierHD = "HD"
+)
 
 type ImageDimensions struct {
 	Width  int `json:"width"`
@@ -92,22 +99,6 @@ type normalizedImagePricingTier struct {
 	dimensions ImageDimensions
 }
 
-// Keep the existing resolution limit unless the channel explicitly prices 8K.
-func channelImagePricingTiers(byLabel map[string]ImagePricingTier) []ImagePricingTier {
-	tiers := make([]ImagePricingTier, 0, 4)
-	for _, label := range []string{"1K", "2K", "4K"} {
-		tier, exists := byLabel[label]
-		if !exists {
-			tier = ImagePricingTier{Label: label, Resolution: defaultImageTierResolutions[label]}
-		}
-		tiers = append(tiers, tier)
-	}
-	if tier, exists := byLabel[ImageBillingSize8K]; exists {
-		tiers = append(tiers, tier)
-	}
-	return tiers
-}
-
 func MatchImagePricingTier(dimensions ImageDimensions, tiers []ImagePricingTier) (*ImagePricingTier, error) {
 	if dimensions.Width <= 0 || dimensions.Height <= 0 {
 		return nil, fmt.Errorf("image width and height must be positive")
@@ -118,7 +109,9 @@ func MatchImagePricingTier(dimensions ImageDimensions, tiers []ImagePricingTier)
 		return nil, fmt.Errorf("image aspect ratio must not exceed 1:%d", MaxImageAspectRatio)
 	}
 
-	normalized, err := normalizeImagePricingTiers(tiers)
+	// Explicit channel tiers may include 8K; group matrix callers only pass
+	// 1K/2K/4K and keep their 4K upper bound unchanged.
+	normalized, err := normalizeExplicitImagePricingTiers(tiers)
 	if err != nil {
 		return nil, err
 	}
@@ -148,12 +141,29 @@ func MatchImagePricingTier(dimensions ImageDimensions, tiers []ImagePricingTier)
 }
 
 func normalizeImagePricingTiers(tiers []ImagePricingTier) ([]normalizedImagePricingTier, error) {
+	return normalizeImagePricingTiersBy(tiers, imageTierLabel, imagePricingTierRank, "image pricing tier must be one of 1K, 2K, or 4K")
+}
+
+// normalizeExplicitImagePricingTiers normalizes channel explicit (standard)
+// numeric tiers. It accepts an optional 8K tier with its own bounds. HD is
+// deliberately excluded: it has no fixed pixel definition and is label-only.
+func normalizeExplicitImagePricingTiers(tiers []ImagePricingTier) ([]normalizedImagePricingTier, error) {
+	return normalizeImagePricingTiersBy(tiers, func(value string) string {
+		label := imageIntervalTierLabel(value)
+		if label == imageIntervalTierHD {
+			return ""
+		}
+		return label
+	}, imageExplicitPricingTierRank, "image pricing tier must be one of 1K, 2K, 4K, or 8K")
+}
+
+func normalizeImagePricingTiersBy(tiers []ImagePricingTier, labelOf func(string) string, rankOf func(string) int, labelError string) ([]normalizedImagePricingTier, error) {
 	normalized := make([]normalizedImagePricingTier, 0, len(tiers))
 	seen := make(map[string]struct{}, len(tiers))
 	for _, tier := range tiers {
-		label := imageTierLabel(tier.Label)
+		label := labelOf(tier.Label)
 		if label == "" {
-			return nil, fmt.Errorf("image pricing tier must be one of 1K, 2K, 4K, or 8K")
+			return nil, fmt.Errorf("%s", labelError)
 		}
 		if _, exists := seen[label]; exists {
 			return nil, fmt.Errorf("duplicate image pricing tier %s", label)
@@ -173,7 +183,7 @@ func normalizeImagePricingTiers(tiers []ImagePricingTier) ([]normalizedImagePric
 		})
 	}
 	sort.SliceStable(normalized, func(i, j int) bool {
-		return imagePricingTierRank(normalized[i].Label) < imagePricingTierRank(normalized[j].Label)
+		return rankOf(normalized[i].Label) < rankOf(normalized[j].Label)
 	})
 	for i := 1; i < len(normalized); i++ {
 		prev := normalized[i-1].dimensions
@@ -198,6 +208,39 @@ func imagePricingTierRank(label string) int {
 	}
 }
 
+func imageExplicitPricingTierRank(label string) int {
+	switch imageIntervalTierLabel(label) {
+	case "1K":
+		return 0
+	case "2K":
+		return 1
+	case "4K":
+		return 2
+	case imageIntervalTier8K:
+		return 3
+	default:
+		return 4
+	}
+}
+
+// imageIntervalTierLabel recognizes labels allowed on channel explicit image
+// tiers: the numeric 1K/2K/4K/8K tiers plus HD. HD is label-only and has no
+// fixed pixel bounds. Group resolution matrices continue to use imageTierLabel
+// and therefore stay limited to 1K/2K/4K.
+func imageIntervalTierLabel(value string) string {
+	if label := imageTierLabel(value); label != "" {
+		return label
+	}
+	switch strings.ToUpper(strings.TrimSpace(value)) {
+	case imageIntervalTier8K:
+		return imageIntervalTier8K
+	case imageIntervalTierHD:
+		return imageIntervalTierHD
+	default:
+		return ""
+	}
+}
+
 func imageTierLabel(value string) string {
 	switch strings.ToUpper(strings.TrimSpace(value)) {
 	case "1K":
@@ -206,8 +249,6 @@ func imageTierLabel(value string) string {
 		return "2K"
 	case "4K":
 		return "4K"
-	case "8K":
-		return "8K"
 	default:
 		return ""
 	}

@@ -575,13 +575,13 @@ function triggerRingAnimation(items: RingItem[]) {
   displayPcts.value = items.map(() => 0)
 
   nextTick(() => {
-    if (generation !== ringGeneration) return
+    if (viewDisposed || generation !== ringGeneration) return
     ringFrame = requestAnimationFrame(() => {
       ringFrame = undefined
-      if (generation !== ringGeneration) return
+      if (viewDisposed || generation !== ringGeneration) return
       ringTimer = setTimeout(() => {
         ringTimer = undefined
-        if (generation !== ringGeneration) return
+        if (viewDisposed || generation !== ringGeneration) return
         ringAnimated.value = true
 
         // Animate percentage numbers
@@ -591,7 +591,7 @@ function triggerRingAnimation(items: RingItem[]) {
 
         function tick() {
           ringFrame = undefined
-          if (generation !== ringGeneration) return
+          if (viewDisposed || generation !== ringGeneration) return
           const elapsed = performance.now() - startTime
           const p = Math.min(elapsed / duration, 1)
           const ease = 1 - Math.pow(1 - p, 3)

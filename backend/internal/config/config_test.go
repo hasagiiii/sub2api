@@ -3175,3 +3175,21 @@ func TestGetServerShutdownHardTimeout(t *testing.T) {
 		require.Equal(t, 60*time.Second, GetServerShutdownHardTimeout())
 	})
 }
+
+func TestNonInheritableSideListeners(t *testing.T) {
+	t.Setenv("CONFIG_FILE", t.TempDir()+"/config.yaml")
+	t.Setenv("SERVER_PPROF_ENABLED", "false")
+	t.Setenv("INNER_API_RPC_ENABLED", "false")
+	require.False(t, HasNonInheritableSideListeners())
+	for _, name := range []string{"SERVER_PPROF_ENABLED", "INNER_API_RPC_ENABLED"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "true")
+			require.True(t, HasNonInheritableSideListeners())
+		})
+	}
+	t.Run("config file", func(t *testing.T) {
+		t.Setenv("SERVER_PPROF_ENABLED", "")
+		require.NoError(t, os.WriteFile(os.Getenv("CONFIG_FILE"), []byte("server:\n  pprof:\n    enabled: true\n"), 0o600))
+		require.True(t, HasNonInheritableSideListeners())
+	})
+}

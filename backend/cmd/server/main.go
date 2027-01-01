@@ -108,21 +108,29 @@ func main() {
 
 	// Resident process-level blue-green supervisor on Unix platforms (Linux, macOS, FreeBSD).
 	if graceful.ShouldSupervise() {
-		exePath, err := sysutil.ExecutablePath()
-		if err != nil {
-			log.Printf("Warning: could not resolve executable path for supervisor (%v); falling back to single-process mode", err)
+		if config.HasNonInheritableSideListeners() {
+			// The supervisor only shares the main HTTP listener. Auxiliary fixed-port
+			// listeners (pprof, inner API RPC) cannot be bound by a second worker while
+			// the blue worker is still alive, so keep those deployments on the
+			// single-process path instead of breaking reloads with EADDRINUSE.
+			log.Printf("Auxiliary listeners (pprof or inner API RPC) are enabled; running in single-process mode")
 		} else {
-			exitCode := graceful.RunSupervisor(graceful.SupervisorConfig{
-				ExecutablePath:         exePath,
-				Args:                   os.Args[1:],
-				ResolveAddress:         config.GetServerAddress,
-				ResolveHardStopTimeout: config.GetServerShutdownHardTimeout,
-			})
-			if exitCode != 0 {
-				logger.Sync()
-				os.Exit(exitCode)
+			exePath, err := sysutil.ExecutablePath()
+			if err != nil {
+				log.Printf("Warning: could not resolve executable path for supervisor (%v); falling back to single-process mode", err)
+			} else {
+				exitCode := graceful.RunSupervisor(graceful.SupervisorConfig{
+					ExecutablePath:         exePath,
+					Args:                   os.Args[1:],
+					ResolveAddress:         config.GetServerAddress,
+					ResolveHardStopTimeout: config.GetServerShutdownHardTimeout,
+				})
+				if exitCode != 0 {
+					logger.Sync()
+					os.Exit(exitCode)
+				}
+				return
 			}
-			return
 		}
 	}
 
@@ -335,10 +343,10 @@ func waitShutdownChan(rt *graceful.Runtime) <-chan graceful.ShutdownSignal {
 //     optionally serves for ShutdownDrainSeconds with /health=503 (for external
 //     load balancers), closes the listener, and waits up to ShutdownTimeoutSeconds.
 func shutdownServer(server *http.Server, cfg config.ServerConfig, sig graceful.ShutdownSignal, onDrainStart func(), waiters ...func(context.Context) error) {
-	if cfg.GracefulShutdownTimeout > 0 {
+	if cfg.GracefulShutdownTimeout > 0 && (cfg.ShutdownTimeoutSeconds == 5 || cfg.ShutdownTimeoutSeconds <= 0) {
 		cfg.ShutdownTimeoutSeconds = cfg.GracefulShutdownTimeout
 	}
-	if cfg.ShutdownDrainDelay > 0 {
+	if cfg.ShutdownDrainDelay > 0 && cfg.ShutdownDrainSeconds == 0 {
 		cfg.ShutdownDrainSeconds = cfg.ShutdownDrainDelay
 	}
 	waitRequests := func(ctx context.Context) {
