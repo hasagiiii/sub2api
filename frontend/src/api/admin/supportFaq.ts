@@ -146,9 +146,9 @@ export interface AdminSupportDocIndexStatus {
   errors: AdminSupportDocIndexErrorEntry[]
 }
 
-/** POST /admin/support/doc-index/rebuild —— 异步触发，返回 202 + `{accepted: true}`。 */
-export async function adminRebuildDocIndex(): Promise<{ accepted: boolean }> {
-  const { data } = await apiClient.post<{ accepted: boolean }>(
+/** POST /admin/support/doc-index/rebuild —— 异步触发，返回 202 + `{accepted: true, started_at}`。 */
+export async function adminRebuildDocIndex(): Promise<{ accepted: boolean; started_at?: string }> {
+  const { data } = await apiClient.post<{ accepted: boolean; started_at?: string }>(
     '/admin/support/doc-index/rebuild'
   )
   return data

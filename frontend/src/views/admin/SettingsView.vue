@@ -9881,28 +9881,47 @@
                           <span class="font-medium">{{ t('admin.settings.supportChat.rag.crawlNowTitle') }}</span>
                           <span class="ml-2 text-gray-500">{{ t('admin.settings.supportChat.rag.crawlNowHint') }}</span>
                         </div>
-                        <button
-                          type="button"
-                          class="btn btn-secondary px-3 text-xs"
-                          :disabled="ragRebuildBtnDisabled"
-                          :title="!form.support_chat_rag_enabled
-                            ? t('admin.settings.supportChat.rag.crawlNowDisabledRagOff')
-                            : !(form.support_chat_rag_doc_url || '').trim()
-                              ? t('admin.settings.supportChat.rag.crawlNowDisabledNoUrl')
-                              : ragDocIndexStatus?.state === 'running'
-                                ? t('admin.settings.supportChat.rag.crawlNowDisabledRunning')
-                                : ''"
-                          @click="triggerRAGRebuild"
-                        >
-                          {{ ragRebuildLoading || ragDocIndexStatus?.state === 'running'
-                            ? t('admin.settings.supportChat.rag.crawling')
-                            : t('admin.settings.supportChat.rag.crawlNowBtn') }}
-                        </button>
+                        <div class="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            class="btn btn-secondary px-3 text-xs"
+                            :disabled="ragRebuildBtnDisabled"
+                            :title="!form.support_chat_rag_enabled
+                              ? t('admin.settings.supportChat.rag.crawlNowDisabledRagOff')
+                              : !(form.support_chat_rag_doc_url || '').trim()
+                                ? t('admin.settings.supportChat.rag.crawlNowDisabledNoUrl')
+                                : ragDocIndexStatus?.state === 'running'
+                                  ? t('admin.settings.supportChat.rag.crawlNowDisabledRunning')
+                                  : ''"
+                            @click="triggerRAGRebuild"
+                          >
+                            {{ ragRebuildLoading || ragDocIndexStatus?.state === 'running'
+                              ? t('admin.settings.supportChat.rag.crawling')
+                              : t('admin.settings.supportChat.rag.crawlNowBtn') }}
+                          </button>
+                          <button
+                            type="button"
+                            class="btn btn-secondary pointer-events-auto px-3 text-xs"
+                            :disabled="ragStatusLoading || ragRebuildLoading"
+                            :aria-busy="ragStatusLoading"
+                            @click="fetchRAGDocIndexStatus('manual')"
+                          >
+                            {{ t(ragStatusLoading
+                              ? 'admin.settings.supportChat.rag.refreshing'
+                              : 'admin.settings.supportChat.rag.refreshStatus') }}
+                          </button>
+                        </div>
                       </div>
 
-                      <!-- 状态网格：仅在已有 status 数据时显示。 -->
+                      <p v-if="ragStatusFailed" role="alert" class="mt-2 text-xs text-red-600 dark:text-red-400">
+                        {{ t('admin.settings.supportChat.rag.refreshFailed') }}
+                      </p>
+                      <p v-if="ragPendingRun" role="status" class="mt-3 text-xs text-blue-600 dark:text-blue-400">
+                        {{ t('admin.settings.supportChat.rag.awaitingStatus') }}
+                      </p>
                       <div
-                        v-if="ragDocIndexStatus"
+                        v-else-if="ragDocIndexStatus"
+                        aria-live="polite"
                         class="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4"
                       >
                         <div>
@@ -9920,8 +9939,12 @@
                           </div>
                         </div>
                         <div>
-                          <div class="text-gray-500">{{ t('admin.settings.supportChat.rag.lastRunAt') }}</div>
-                          <div class="mt-0.5">{{ formatRAGRunTime(ragDocIndexStatus.last_run_at) }}</div>
+                          <div class="text-gray-500">
+                            {{ t(ragShowStartTime ? 'admin.settings.supportChat.rag.startedAt' : 'admin.settings.supportChat.rag.lastRunAt') }}
+                          </div>
+                          <div class="mt-0.5">
+                            {{ formatRAGRunTime(ragShowStartTime ? ragDocIndexStatus.started_at : ragDocIndexStatus.last_run_at) }}
+                          </div>
                         </div>
                         <div>
                           <div class="text-gray-500">{{ t('admin.settings.supportChat.rag.pages') }}</div>
@@ -9953,7 +9976,7 @@
 
                       <!-- pipeline 错误明细（最多 3 条预览，超出折行进 details）。 -->
                       <details
-                        v-if="ragDocIndexStatus?.errors?.length"
+                        v-if="!ragPendingRun && ragDocIndexStatus?.errors?.length"
                         class="mt-2 text-xs"
                       >
                         <summary class="cursor-pointer text-red-600">
@@ -10668,18 +10691,12 @@ async function testSupportChatLLMConnection() {
 
 // ── 客服知识库 RAG 文档索引立即抓取（add-support-knowledge-rag §13 + 当前需求） ──
 //
-// 让 admin 在 Settings 页 RAG 配置块里直接点「立即抓取」触发 pipeline，避免必须
-// 切到 AdminSupportFaqView 才能 rebuild。状态展示沿用既有
-//   - POST /api/v1/admin/support/doc-index/rebuild  → 202 + {accepted:true}
-//   - GET  /api/v1/admin/support/doc-index/status   → SupportDocIndexStatusResponse
-// 两个端点（advisory lock 已在后端保证不并发）。
-//
-// 字段语义：
-//   - ragDocIndexStatus：最近一次拉到的 status；null 表示尚未加载或未配置。
-//   - ragRebuildLoading：rebuild HTTP 调用本身是否 in-flight（避免连点）。
-//   - ragRebuildBanner：上次 rebuild 触发的反馈横幅（5s 自动消失）。
-//   - ragStatusPollTimer：state==='running' 时每 5s 轮询一次 status；其它状态不轮询，
-//     避免对后端 setting 表造成无谓压力。
+// 首次加载、原有的 5 秒轮询和手动刷新共享一个请求。重建会取消旧请求。
+const ragStatusLoading = ref(false);
+const ragStatusFailed = ref(false);
+const ragPendingRun = ref<{ startedAt?: string } | null>(null);
+let ragStatusRequest: AbortController | null = null;
+let ragDisposed = false;
 const ragDocIndexStatus = ref<AdminSupportDocIndexStatus | null>(null);
 const ragRebuildLoading = ref(false);
 const ragRebuildBanner = ref<{ ok: boolean; text: string } | null>(null);
@@ -10696,11 +10713,17 @@ const ragRebuildBtnDisabled = computed(() => {
   if (!form.support_chat_rag_enabled) return true;
   if (!(form.support_chat_rag_doc_url || "").trim()) return true;
   if (ragDocIndexStatus.value?.state === "running") return true;
-  if (ragRebuildLoading.value) return true;
+  // 如果任务未能取得锁，202 之后可能一直没有新快照。首次复查后允许再次主动发起。
+  if (ragRebuildLoading.value || (ragPendingRun.value && ragRebuildBanner.value)) return true;
   return false;
 });
 
-// 把 last_run_at（RFC3339；零值 "0001-01-01T00:00:00Z"）格式化为本地可读串。
+const ragShowStartTime = computed(() => {
+  const status = ragDocIndexStatus.value;
+  return status?.state === "running" || (status?.state === "failed" && status.last_run_at?.startsWith("0001-"));
+});
+
+// 把运行时间（RFC3339；零值 "0001-01-01T00:00:00Z"）格式化为本地可读串。
 function formatRAGRunTime(s?: string): string {
   if (!s) return "—";
   if (s.startsWith("0001-")) return "—";
@@ -10711,23 +10734,51 @@ function formatRAGRunTime(s?: string): string {
   }
 }
 
-// 拉一次 status，静默忽略错误（未配置 / 尚未抓过 / 后端 503）。
-async function fetchRAGDocIndexStatus() {
+async function fetchRAGDocIndexStatus(source: "initial" | "manual" | "poll" | "rebuild") {
+  if (ragDisposed || ragStatusRequest || (ragRebuildLoading.value && source !== "rebuild")) return;
+  const request = new AbortController();
+  ragStatusRequest = request;
+  ragStatusLoading.value = true;
   try {
-    ragDocIndexStatus.value = await adminGetDocIndexStatus();
+    const status = await adminGetDocIndexStatus({ signal: request.signal });
+    if (request.signal.aborted) return;
+
+    ragStatusFailed.value = false;
+    const previous = ragDocIndexStatus.value;
+    const pending = ragPendingRun.value;
+    // 202 可能先于后台任务写入。旧版服务未返回 started_at 时，比较上次快照。
+    if (pending && status.state !== "running") {
+      if (status.state === "idle") return;
+      if (pending.startedAt) {
+        const sameRun = status.started_at === pending.startedAt;
+        const newerRun = Date.parse(status.started_at) > Date.parse(pending.startedAt);
+        if (!sameRun && !newerRun) return;
+      } else if (previous && status.started_at === previous.started_at && status.last_run_at === previous.last_run_at) {
+        return;
+      }
+    }
+    if (previous?.state === "running" && Date.parse(status.started_at) < Date.parse(previous.started_at)) return;
+    ragPendingRun.value = null;
+    ragDocIndexStatus.value = status;
+    if (status.state !== "running") stopRAGStatusPolling();
+    else if (source === "initial") startRAGStatusPolling();
   } catch {
-    /* 静默 —— 后端在 pipeline 未就绪时可能 5xx，不打扰用户 */
+    if (!request.signal.aborted && source !== "initial") ragStatusFailed.value = true;
+  } finally {
+    if (ragStatusRequest === request) {
+      ragStatusRequest = null;
+      ragStatusLoading.value = false;
+    }
   }
 }
 
 function startRAGStatusPolling() {
-  if (ragStatusPollTimer !== null) return;
+  if (ragStatusPollTimer !== null || ragDisposed) return;
   ragStatusPollTimer = setInterval(async () => {
-    await fetchRAGDocIndexStatus();
-    // 跑完了就停：completed/failed/idle 都不需要继续轮询。
-    if (ragDocIndexStatus.value?.state !== "running") {
-      stopRAGStatusPolling();
-    }
+    if (ragStatusRequest) return;
+    await fetchRAGDocIndexStatus("poll");
+    // 只保留原有的首次复查。尚未看到本次任务时，交由用户手动刷新。
+    if (ragDocIndexStatus.value?.state !== "running") stopRAGStatusPolling();
   }, RAG_STATUS_POLL_INTERVAL_MS);
 }
 
@@ -10738,29 +10789,29 @@ function stopRAGStatusPolling() {
   }
 }
 
-// triggerRAGRebuild：admin 点「立即抓取」时调用。
-//
-// 行为：
-//  - rebuild HTTP 完成后立刻 fetch 一次 status，确认 state 切到 running；
-//  - 启动轮询直到 state ≠ running；
-//  - 横幅 5s 后自动隐藏；
-//  - 异常 catch 兜底（如 500、网络中断）。
 async function triggerRAGRebuild() {
   if (ragRebuildBtnDisabled.value) return;
   if (ragRebuildBannerTimer !== null) {
     clearTimeout(ragRebuildBannerTimer);
     ragRebuildBannerTimer = null;
   }
+  stopRAGStatusPolling();
+  ragStatusRequest?.abort();
+  ragStatusRequest = null;
+  ragStatusLoading.value = false;
   ragRebuildLoading.value = true;
   ragRebuildBanner.value = null;
   try {
-    await adminRebuildDocIndex();
+    const result = await adminRebuildDocIndex();
+    if (ragDisposed) return;
+    ragPendingRun.value = { startedAt: result.started_at };
+    ragStatusFailed.value = false;
     ragRebuildBanner.value = {
       ok: true,
       text: t("admin.settings.supportChat.rag.crawlStarted"),
     };
-    await fetchRAGDocIndexStatus();
-    startRAGStatusPolling();
+    await fetchRAGDocIndexStatus("rebuild");
+    if (ragPendingRun.value || ragDocIndexStatus.value?.state === "running") startRAGStatusPolling();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     ragRebuildBanner.value = {
@@ -10769,10 +10820,12 @@ async function triggerRAGRebuild() {
     };
   } finally {
     ragRebuildLoading.value = false;
-    ragRebuildBannerTimer = setTimeout(() => {
-      ragRebuildBanner.value = null;
-      ragRebuildBannerTimer = null;
-    }, 5000);
+    if (!ragDisposed) {
+      ragRebuildBannerTimer = setTimeout(() => {
+        ragRebuildBanner.value = null;
+        ragRebuildBannerTimer = null;
+      }, 5000);
+    }
   }
 }
 
@@ -14998,15 +15051,13 @@ onMounted(() => {
   loadProviders();
   // 客服 RAG 文档索引状态：进入页面就拉一次，state==='running' 时自动续期轮询。
   // 失败静默——RAG 未配置时后端可能 5xx，不打扰 admin。
-  fetchRAGDocIndexStatus().then(() => {
-    if (ragDocIndexStatus.value?.state === "running") {
-      startRAGStatusPolling();
-    }
-  });
+  void fetchRAGDocIndexStatus("initial");
 });
 
 // 离开 Settings 页时清理 RAG 状态相关定时器，避免内存泄漏 / 后台无效请求。
 onUnmounted(() => {
+  ragDisposed = true;
+  ragStatusRequest?.abort();
   stopRAGStatusPolling();
   if (ragRebuildBannerTimer !== null) {
     clearTimeout(ragRebuildBannerTimer);

@@ -828,6 +828,127 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
+  describe("support RAG document index", () => {
+    const running = {
+      state: "running",
+      started_at: "2026-12-01T10:00:00Z",
+      last_run_at: "0001-01-01T00:00:00Z",
+      pages_visited: 12,
+      chunks_total: 68,
+      errors: [{ url: "https://docs.example.test/intro", message: "http 404" }],
+    };
+    const completed = {
+      ...running,
+      state: "completed",
+      last_run_at: "2026-12-01T10:02:00Z",
+      pages_visited: 24,
+      chunks_total: 116,
+      errors: [],
+    };
+    const previous = {
+      ...completed,
+      started_at: "2026-11-30T08:00:00Z",
+      last_run_at: "2026-11-30T08:02:00Z",
+    };
+
+    async function openIndex() {
+      getSettings.mockResolvedValueOnce({
+        ...baseSettingsResponse,
+        support_chat_enabled: true,
+        support_chat_rag_enabled: true,
+        support_chat_rag_doc_url: "https://docs.example.test/",
+      });
+      adminGetDocIndexStatus.mockClear();
+      adminRebuildDocIndex.mockClear();
+      const wrapper = mountView();
+      await flushPromises();
+      await wrapper.get("#settings-tab-supportChat").trigger("click");
+      const refresh = wrapper.findAll("button").find((node) =>
+        node.text().includes("admin.settings.supportChat.rag.refresh"),
+      )!;
+      const crawl = wrapper.findAll("button").find((node) =>
+        node.text().includes("admin.settings.supportChat.rag.crawl"),
+      )!;
+      return { wrapper, refresh, crawl };
+    }
+
+    it("reads progress once per refresh, preserves edits on failure and retries to completion", async () => {
+      let resolve!: (value: typeof running) => void;
+      adminGetDocIndexStatus
+        .mockResolvedValueOnce(previous)
+        .mockReturnValueOnce(new Promise((done) => { resolve = done; }))
+        .mockRejectedValueOnce(new Error("unavailable"))
+        .mockResolvedValueOnce(completed);
+      const { wrapper, refresh, crawl } = await openIndex();
+      const input = wrapper.get<HTMLInputElement>('input[placeholder="https://docs.example.com/"]');
+      await input.setValue("https://draft.example.test/");
+      expect(refresh.attributes("type")).toBe("button");
+      await refresh.trigger("click");
+      expect(refresh.attributes("disabled")).toBeDefined();
+      expect(refresh.text()).toContain("rag.refreshing");
+      await refresh.trigger("click");
+      expect(adminGetDocIndexStatus).toHaveBeenCalledTimes(2);
+      resolve(running);
+      await flushPromises();
+
+      expect(crawl.attributes("disabled")).toBeDefined();
+      expect(refresh.attributes("disabled")).toBeUndefined();
+      expect(wrapper.text()).toContain("rag.states.running");
+      expect(wrapper.text()).toContain(new Date(running.started_at).toLocaleString());
+      await refresh.trigger("click");
+      await flushPromises();
+      expect(wrapper.text()).toContain("rag.refreshFailed");
+      expect(wrapper.text()).toContain("http 404");
+      expect(wrapper.get('[aria-live="polite"]').text()).toContain("68");
+      await refresh.trigger("click");
+      await flushPromises();
+      const status = wrapper.get('[aria-live="polite"]').text();
+      expect(status).toContain("rag.states.completed");
+      expect(status).toContain(new Date(completed.last_run_at).toLocaleString());
+      expect(status).toContain("24");
+      expect(status).toContain("116");
+      expect(wrapper.text()).not.toContain("rag.refreshFailed");
+      expect(wrapper.text()).not.toContain("http 404");
+      expect(input.element.value).toBe("https://draft.example.test/");
+      expect(getSettings).toHaveBeenCalledTimes(1);
+      expect(updateSettings).not.toHaveBeenCalled();
+      expect(adminRebuildDocIndex).not.toHaveBeenCalled();
+      expect(adminGetDocIndexStatus).toHaveBeenCalledTimes(4);
+      wrapper.unmount();
+    });
+
+    it("ignores the previous completion after acceptance and a late pre-rebuild response", async () => {
+      let resolve!: (value: typeof previous) => void;
+      adminGetDocIndexStatus
+        .mockReturnValueOnce(new Promise((done) => { resolve = done; }))
+        .mockResolvedValueOnce(previous)
+        .mockResolvedValueOnce(running)
+        .mockResolvedValueOnce(previous)
+        .mockResolvedValueOnce({ ...completed, state: "failed", errors: running.errors });
+      adminRebuildDocIndex.mockResolvedValueOnce({ accepted: true, started_at: running.started_at });
+      const { wrapper, refresh, crawl } = await openIndex();
+      await crawl.trigger("click");
+      await flushPromises();
+      expect(wrapper.text()).toContain("rag.awaitingStatus");
+      expect(wrapper.text()).not.toContain("rag.states.completed");
+      await refresh.trigger("click");
+      await flushPromises();
+      resolve(previous);
+      await flushPromises();
+      expect(wrapper.text()).toContain("rag.states.running");
+      await refresh.trigger("click");
+      await flushPromises();
+      expect(wrapper.text()).toContain("rag.states.running");
+      await refresh.trigger("click");
+      await flushPromises();
+      expect(wrapper.text()).toContain("rag.states.failed");
+      expect(wrapper.text()).toContain("http 404");
+      expect(adminRebuildDocIndex).toHaveBeenCalledTimes(1);
+      expect(adminGetDocIndexStatus).toHaveBeenCalledTimes(5);
+      wrapper.unmount();
+    });
+  });
+
   it("points to Smart Ops for the Pelican showcase and never saves its settings", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,

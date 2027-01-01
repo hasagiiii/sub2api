@@ -75,6 +75,33 @@ func NewSupportDocPipeline(
 	}
 }
 
+// RunningStatus 补齐运行中快照。只读检查锁，避免进程重启后残留的 running
+// 状态永久阻止下次抓取。bigint advisory lock 在 pg_locks 中拆成高低 32 位。
+func (p *SupportDocPipeline) RunningStatus(ctx context.Context, st SupportDocIndexStatus) (SupportDocIndexStatus, error) {
+	var locked bool
+	err := p.sqlDB.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1
+		AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+		AND classid = $1 AND objid = $2
+	)`, SupportDocIndexAdvisoryLockKey>>32, SupportDocIndexAdvisoryLockKey&0xffffffff).Scan(&locked)
+	if err != nil {
+		return st, err
+	}
+	if !locked {
+		// 任务可能恰好在读快照后结束。再次读取以免把正常释放锁误判为中断。
+		latest, err := p.settings.GetSupportDocIndexStatus(ctx)
+		if err != nil || latest.State != SupportDocIndexStateRunning || !latest.StartedAt.Equal(st.StartedAt) {
+			return latest, err
+		}
+		st = latest
+		st.State = SupportDocIndexStateFailed
+		st.Errors = append(st.Errors, SupportDocIndexError{Message: "crawl interrupted before final status was saved"})
+	}
+	// 只在查询进度时统计当前片段，避免每抓一页就全表计数。
+	st.ChunksTotal, err = p.chunkRepo.CountAll(ctx)
+	return st, err
+}
+
 // Run 同步执行一次完整抓取 + 索引。返回最终 status；任何 error 都已写入 status.Errors。
 //
 // 错误优先级（影响最终 state 字段）：
@@ -83,7 +110,10 @@ func NewSupportDocPipeline(
 //   - root fetch 失败 → state="failed"，errors 含 fetch_failed。
 //   - 单页失败 → 不影响整体 state；errors 累加。
 func (p *SupportDocPipeline) Run(ctx context.Context) (SupportDocIndexStatus, error) {
-	startedAt := p.now()
+	return p.run(ctx, p.now())
+}
+
+func (p *SupportDocPipeline) run(ctx context.Context, startedAt time.Time) (SupportDocIndexStatus, error) {
 	status := SupportDocIndexStatus{
 		State:     SupportDocIndexStateRunning,
 		StartedAt: startedAt,
@@ -159,6 +189,11 @@ func (p *SupportDocPipeline) Run(ctx context.Context) (SupportDocIndexStatus, er
 			break
 		}
 
+		// 在请求下一页前发布已处理页的进度（含失败页），首轮覆盖上次的终态。
+		// 只在持有跨进程锁时写入，最后一页由下方的终态写入。
+		status.DurationSeconds = int(p.now().Sub(startedAt).Seconds())
+		p.persistStatus(ctx, status)
+
 		currentURL := queue[0]
 		queue = queue[1:]
 		status.PagesVisited++
@@ -229,16 +264,19 @@ func (p *SupportDocPipeline) Run(ctx context.Context) (SupportDocIndexStatus, er
 //
 // 调用立即返回；不等待 pipeline 完成。advisory lock 由 goroutine 内部 Run 处理。
 // 错误（包括 already-running）只 log，不冒泡（admin 通过 status 接口轮询查看）。
-func (p *SupportDocPipeline) RunAsync() {
+func (p *SupportDocPipeline) RunAsync() time.Time {
+	// 同一时间戳随 202 返回，便于客户端识别异步任务写入前的旧快照。
+	startedAt := p.now()
 	go func() {
 		// 用独立的 background context；admin handler 的请求 ctx 在响应返回时就 done 了。
 		bgctx := context.Background()
-		_, err := p.Run(bgctx)
+		_, err := p.run(bgctx, startedAt)
 		if err != nil {
 			slog.WarnContext(bgctx, "support_doc_pipeline: async run finished with error",
 				slog.Any("err", err))
 		}
 	}()
+	return startedAt
 }
 
 // failStatus 把 err 写进 status.Errors，state=failed，持久化后返回。

@@ -8,6 +8,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -104,7 +105,7 @@ func (s *SettingService) GetSupportChatRAGEmbedProvider(ctx context.Context) str
 	return ParseSupportChatRAGEmbedProvider(v.Value)
 }
 
-// SetSupportDocIndexStatus 把 doc 抓取管线的最终状态序列化进 setting key
+// SetSupportDocIndexStatus 把 doc 抓取管线的状态快照序列化进 setting key
 // `support_chat_rag_doc_index_status`（覆盖写）。pipeline 自身调用。
 //
 // 失败时返回错误，但不冒泡到 pipeline 主流程；admin 看不到 status 最多体验问题。
@@ -116,23 +117,29 @@ func (s *SettingService) SetSupportDocIndexStatus(ctx context.Context, status Su
 	return s.settingRepo.Set(ctx, SettingKeySupportChatRAGDocIndexStatus, string(buf))
 }
 
-// GetSupportDocIndexStatus 读取 setting 中的 doc index 状态；不存在时返回 zero-value。
+// GetSupportDocIndexStatus 读取 setting 中的 doc index 状态；仅未配置时返回 idle，读取失败交给调用方处理。
 // admin GET /status 用。
-func (s *SettingService) GetSupportDocIndexStatus(ctx context.Context) SupportDocIndexStatus {
+func (s *SettingService) GetSupportDocIndexStatus(ctx context.Context) (SupportDocIndexStatus, error) {
 	zero := SupportDocIndexStatus{
 		State:  SupportDocIndexStateIdle,
 		Errors: []SupportDocIndexError{},
 	}
 	v, err := s.settingRepo.Get(ctx, SettingKeySupportChatRAGDocIndexStatus)
-	if err != nil || v == nil || strings.TrimSpace(v.Value) == "" {
-		return zero
+	if errors.Is(err, ErrSettingNotFound) {
+		return zero, nil
+	}
+	if err != nil {
+		return zero, err
+	}
+	if v == nil || strings.TrimSpace(v.Value) == "" {
+		return zero, nil
 	}
 	var st SupportDocIndexStatus
 	if err := json.Unmarshal([]byte(v.Value), &st); err != nil {
-		return zero
+		return zero, err
 	}
 	if st.Errors == nil {
 		st.Errors = []SupportDocIndexError{}
 	}
-	return st
+	return st, nil
 }

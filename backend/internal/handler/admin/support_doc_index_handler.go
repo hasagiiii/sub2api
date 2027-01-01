@@ -3,7 +3,7 @@
 // admin 端客服文档索引管线 HTTP handler。覆盖：
 //
 //   - POST /api/v1/admin/support/doc-index/rebuild  异步触发抓取
-//     (返回 {accepted: true})；advisory lock 保证不并发。
+//     (返回 {accepted: true, started_at})；advisory lock 保证不并发。
 //   - GET  /api/v1/admin/support/doc-index/status   查询最近一次的 pipeline 状态。
 //   - POST /api/v1/admin/support/doc-index/purge    清空 doc_chunks 表（admin 二次确认后）。
 package admin
@@ -40,22 +40,30 @@ func NewSupportDocIndexHandler(
 
 // Rebuild 异步触发文档索引重建。
 //
-// 立即返回 {accepted: true}；pipeline 在 goroutine 中跑。
+// 立即返回 {accepted: true, started_at}；pipeline 在 goroutine 中跑。
 // advisory lock 拿不到时 goroutine 会自然退出（admin 通过 status 接口看到旧状态）。
 func (h *SupportDocIndexHandler) Rebuild(c *gin.Context) {
 	if h == nil || h.pipeline == nil {
 		response.InternalError(c, "doc index pipeline not configured")
 		return
 	}
-	h.pipeline.RunAsync()
-	c.JSON(http.StatusAccepted, gin.H{"accepted": true})
+	startedAt := h.pipeline.RunAsync()
+	c.JSON(http.StatusAccepted, gin.H{"accepted": true, "started_at": startedAt})
 }
 
 // Status 查询最近一次 pipeline 状态。
 //
 // 返回 setting 中持久化的 SupportDocIndexStatus；不存在时返回 state="idle"。
 func (h *SupportDocIndexHandler) Status(c *gin.Context) {
-	st := h.settingService.GetSupportDocIndexStatus(c.Request.Context())
+	ctx := c.Request.Context()
+	st, err := h.settingService.GetSupportDocIndexStatus(ctx)
+	if err == nil && st.State == service.SupportDocIndexStateRunning {
+		st, err = h.pipeline.RunningStatus(ctx, st)
+	}
+	if err != nil {
+		response.InternalError(c, "read doc index status failed")
+		return
+	}
 	out := dto.SupportDocIndexStatusResponse{
 		State:             st.State,
 		StartedAt:         st.StartedAt,
